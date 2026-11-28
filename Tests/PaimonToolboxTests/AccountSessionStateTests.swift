@@ -1516,6 +1516,56 @@ final class AccountSessionStateTests: XCTestCase {
     }
 
     @MainActor
+    func testTokenRefreshCannotRestoreAccountAfterSignOut() async throws {
+        let accountID = "10001"
+        let metadataStore = MockMetadataStore(metadata: AccountMetadata(
+            account: MiHoYoAccount(accountID: accountID, mid: "mid-value", nickname: nil),
+            selectedRole: GenshinRole(uid: "100000001", region: "cn_gf01", nickname: "空", level: 60, isSelected: true),
+            lastSummary: nil
+        ))
+        let secretStore = RecordingSecretStore(accountID: accountID, secrets: AccountSecrets(
+            stuid: accountID, stoken: "stoken-value", mid: "mid-value", cookieToken: "old-cookie", ltoken: nil
+        ))
+        AccountSessionURLProtocol.requestHandler = { request in
+            let body: String
+            switch request.url?.path() {
+            case "/account/ma-cn-session/app/exchange":
+                body = #"{"retcode":0,"message":"OK","data":{"token":{"token":"new-token"}}}"#
+            case "/event/luna/home":
+                body = #"{"retcode":0,"message":"OK","data":{"month":11,"awards":[]}}"#
+            case "/event/luna/info":
+                body = #"{"retcode":0,"message":"OK","data":{"total_sign_day":10,"today":"2026-11-27","is_sign":true}}"#
+            default:
+                throw URLError(.unsupportedURL)
+            }
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        defer { AccountSessionURLProtocol.requestHandler = nil }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AccountSessionURLProtocol.self]
+        let httpClient = HoYoHTTPClient(session: URLSession(configuration: configuration))
+        let userClient = CallbackUserProfileClient()
+        let service = LocalAccountSessionService(
+            metadataStore: metadataStore, secretStore: secretStore,
+            passportClient: MiHoYoPassportClient(httpClient: httpClient), userClient: userClient,
+            signInClient: GenshinSignInClient(httpClient: httpClient)
+        )
+        userClient.onLoad = { [weak service] in
+            _ = try service?.signOut()
+        }
+
+        do {
+            _ = try await service.refreshLoginTokens()
+            XCTFail("Expected in-flight refresh to be discarded after sign out")
+        } catch is CancellationError {
+            XCTAssertFalse(service.loadStatus().isSignedIn)
+        }
+        XCTAssertNil(try secretStore.load(accountID: accountID))
+        XCTAssertNil(try metadataStore.load())
+        XCTAssertEqual(secretStore.saveCallCount, 0)
+    }
+
+    @MainActor
     func testFinishConfirmedQrLoginFailureDoesNotMarkQrCodeFailed() async {
         let result = QrLoginResultPayload(
             status: "Confirmed",
@@ -1955,6 +2005,16 @@ private final class RecordingSecretStore: AccountSecretStoring {
 
     func delete(accountID: String) throws {
         secretsByAccountID.removeValue(forKey: accountID)
+    }
+}
+
+@MainActor
+private final class CallbackUserProfileClient: MiHoYoUserProfileLoading {
+    var onLoad: (() throws -> Void)?
+
+    func loadUserProfile(accountID: String) async throws -> MiHoYoUserProfile {
+        try onLoad?()
+        return MiHoYoUserProfile(nickname: nil, avatarURL: nil)
     }
 }
 

@@ -1439,6 +1439,7 @@ final class AppStore {
         do {
             return try await operation()
         } catch {
+            guard accountStatus.accountID == accountID else { throw CancellationError() }
             guard shouldRefreshLoginTokens(after: error) else {
                 throw error
             }

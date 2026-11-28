@@ -33,7 +33,7 @@ extension AccountSessionServicing {
     }
 }
 
-struct LocalAccountSessionService: AccountSessionServicing {
+final class LocalAccountSessionService: AccountSessionServicing {
     private static let logger = Logger(subsystem: "com.nikolai.paimon-toolbox", category: "AccountSession")
     private static let deviceFingerprintRefreshInterval: TimeInterval = 7 * 24 * 60 * 60
     private let metadataStore: AccountMetadataStoring
@@ -45,6 +45,7 @@ struct LocalAccountSessionService: AccountSessionServicing {
     private let gachaLogClient: GachaLogRemoteClient
     private let dailyNoteClient: GenshinDailyNoteClient
     private let deviceFingerprintClient: HoYoDeviceFingerprintClient
+    private var sessionRevision = UUID()
 
     init(
         metadataStore: AccountMetadataStoring? = nil,
@@ -94,6 +95,7 @@ struct LocalAccountSessionService: AccountSessionServicing {
     }
 
     func completeQrLogin(result: QrLoginResultPayload) async throws -> LocalAccountStatus {
+        let revision = sessionRevision
         let current = try result.accountSecrets()
         let secrets = try await runAccountSyncStep("同步登录凭据") {
             try await exchangeSessionTokens(current)
@@ -118,6 +120,7 @@ struct LocalAccountSessionService: AccountSessionServicing {
         }
         let metadata = AccountMetadata(account: account, selectedRole: role, lastSummary: summary)
 
+        try requireCurrentSession(revision)
         let previousSecrets = try secretStore.load(accountID: account.accountID)
         try secretStore.save(secrets, accountID: account.accountID)
         do {
@@ -130,6 +133,7 @@ struct LocalAccountSessionService: AccountSessionServicing {
             }
             throw error
         }
+        sessionRevision = UUID()
 
         return Self.status(from: metadata)
     }
@@ -160,21 +164,25 @@ struct LocalAccountSessionService: AccountSessionServicing {
     }
 
     func refreshSignInStatus() async throws -> LocalAccountStatus {
+        let revision = sessionRevision
         let metadata = try requireMetadata()
         let role = try requireRole(metadata)
         let secrets = try requireSecrets(metadata)
         let summary = try await signInClient.loadSummary(role: role, secrets: secrets)
         let account = await refreshedAccountProfile(metadata.account)
         let updated = AccountMetadata(account: account, selectedRole: role, lastSummary: summary)
+        try requireCurrentSession(revision)
         try metadataStore.save(updated)
         return Self.status(from: updated)
     }
 
     func claimDailyReward(verification: SignInVerificationResult? = nil) async throws -> LocalAccountStatus {
+        let revision = sessionRevision
         let metadata = try requireMetadata()
         let role = try requireRole(metadata)
         let secrets = try requireSecrets(metadata)
         let result = try await signInClient.claim(role: role, secrets: secrets, verification: verification)
+        try requireCurrentSession(revision)
         try Self.validateClaimResult(result)
         let status = try await refreshSignInStatus()
         guard status.signInSummary?.isTodaySigned == true else {
@@ -184,20 +192,26 @@ struct LocalAccountSessionService: AccountSessionServicing {
     }
 
     func loadResignInfo() async throws -> SignInResignInfoPayload {
+        let revision = sessionRevision
         let metadata = try requireMetadata()
         let role = try requireRole(metadata)
         let secrets = try requireSecrets(metadata)
-        return try await signInClient.loadResignInfo(role: role, secrets: secrets)
+        let info = try await signInClient.loadResignInfo(role: role, secrets: secrets)
+        try requireCurrentSession(revision)
+        return info
     }
 
     func claimResignReward(verification: SignInVerificationResult? = nil) async throws -> LocalAccountStatus {
+        let revision = sessionRevision
         let metadata = try requireMetadata()
         let role = try requireRole(metadata)
         let secrets = try requireSecrets(metadata)
         let result = try await signInClient.resign(role: role, secrets: secrets, verification: verification)
+        try requireCurrentSession(revision)
         try Self.validateClaimResult(result)
         let status = try await refreshSignInStatus()
         let refreshedInfo = try await signInClient.loadResignInfo(role: role, secrets: secrets)
+        try requireCurrentSession(revision)
         guard refreshedInfo.signed else {
             throw AccountSessionError.invalidResponse("补签状态未确认成功")
         }
@@ -205,13 +219,18 @@ struct LocalAccountSessionService: AccountSessionServicing {
     }
 
     func refreshLoginTokens() async throws -> LocalAccountStatus {
+        let revision = sessionRevision
         let metadata = try requireMetadata()
         let role = try requireRole(metadata)
-        let secrets = try await exchangeSessionTokens(requireSecrets(metadata))
+        var secrets = try await exchangeSessionTokens(requireSecrets(metadata))
 
         let summary = try await signInClient.loadSummary(role: role, secrets: secrets)
         let account = await refreshedAccountProfile(metadata.account)
         let updated = AccountMetadata(account: account, selectedRole: role, lastSummary: summary)
+        try requireCurrentSession(revision)
+        let storedSecrets = try requireSecrets(metadata)
+        secrets.deviceFingerprint = storedSecrets.deviceFingerprint
+        secrets.deviceFingerprintIssuedAt = storedSecrets.deviceFingerprintIssuedAt
         try secretStore.save(secrets, accountID: metadata.account.accountID)
         try metadataStore.save(updated)
         return Self.status(from: updated)
@@ -245,21 +264,28 @@ struct LocalAccountSessionService: AccountSessionServicing {
     }
 
     func loadDeskDailyNote(verificationChallenge: String? = nil) async throws -> DeskBridgeDailyNote {
+        let revision = sessionRevision
         let metadata = try requireMetadata()
         let role = try requireRole(metadata)
         var secrets = try requireSecrets(metadata)
         if secrets.deviceFingerprintIssuedAt.map({ Date().timeIntervalSince($0) >= Self.deviceFingerprintRefreshInterval }) ?? true {
             do {
-                secrets.deviceFingerprint = try await deviceFingerprintClient.fetch(
+                let fingerprint = try await deviceFingerprintClient.fetch(
                     existingFingerprint: secrets.deviceFingerprint
                 )
+                try requireCurrentSession(revision)
+                secrets = try requireSecrets(metadata)
+                secrets.deviceFingerprint = fingerprint
                 secrets.deviceFingerprintIssuedAt = Date()
                 try secretStore.save(secrets, accountID: metadata.account.accountID)
             } catch {
+                try requireCurrentSession(revision)
                 guard secrets.deviceFingerprint?.isEmpty == false else { throw error }
             }
         }
-        return try await dailyNoteClient.load(role: role, secrets: secrets, verificationChallenge: verificationChallenge)
+        let note = try await dailyNoteClient.load(role: role, secrets: secrets, verificationChallenge: verificationChallenge)
+        try requireCurrentSession(revision)
+        return note
     }
 
     func verifyDeskDailyNote(_ verification: SignInVerificationResult, challengePath: String?) async throws -> String {
@@ -273,12 +299,18 @@ struct LocalAccountSessionService: AccountSessionServicing {
     }
 
     func signOut() throws -> LocalAccountStatus {
+        sessionRevision = UUID()
         let accountID = try metadataStore.load()?.account.accountID
         if let accountID, try secretStore.load(accountID: accountID) != nil {
             try secretStore.delete(accountID: accountID)
         }
         try metadataStore.clear()
         return .signedOut
+    }
+
+    private func requireCurrentSession(_ revision: UUID) throws {
+        try Task.checkCancellation()
+        guard sessionRevision == revision else { throw CancellationError() }
     }
 
     nonisolated static func status(from metadata: AccountMetadata) -> LocalAccountStatus {
