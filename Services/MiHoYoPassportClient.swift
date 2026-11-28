@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 struct QrLoginResultPayload: Codable, Equatable {
     var status: String
@@ -59,21 +60,12 @@ struct QrLoginUserInfo: Codable, Equatable {
     var nickname: String?
 }
 
-struct CookieTokenPayload: Codable, Equatable {
-    var uid: String?
-    var cookieToken: String
-
-    enum CodingKeys: String, CodingKey {
-        case uid
-        case cookieToken = "cookie_token"
-    }
-}
-
-struct LTokenPayload: Codable, Equatable {
-    var ltoken: String
-}
-
 struct MiHoYoPassportClient {
+    private static let exchangeURL = URL(string: "https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange")!
+    private static let passportAppVersion = "2.119.0"
+    private static let passportSDKVersion = "2.44.0"
+    private static let lifecycleID = UUID().uuidString.lowercased()
+    private static let logger = Logger(subsystem: "com.nikolai.paimon-toolbox", category: "AccountSession")
     var httpClient = HoYoHTTPClient()
 
     func createQrLogin() async throws -> QrLoginSession {
@@ -97,44 +89,64 @@ struct MiHoYoPassportClient {
     }
 
     func refreshCookieToken(secrets: AccountSecrets) async throws -> AccountSecrets {
-        let url = URL(string: "https://passport-api.mihoyo.com/account/auth/api/getCookieAccountInfoBySToken")!
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue(HoYoRequestSigner.cookieHeader(for: secrets, kind: .stoken), forHTTPHeaderField: "Cookie")
-        request.setValue(HoYoRequestSigner.dsHeader(url: url, body: nil, version: .gen2, salt: HoYoSalt.prod, includeLetters: true), forHTTPHeaderField: "DS")
-        request.applyBbsHeaders()
-        let response: HoYoResponse<CookieTokenPayload> = try await httpClient.send(request)
-        let payload = try response.requireDataPreservingRetcode()
-        let cookieToken = payload.cookieToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !cookieToken.isEmpty else {
-            throw AccountSessionError.invalidResponse("CookieToken 为空")
-        }
-        if let responseUID = payload.uid?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !responseUID.isEmpty,
-           responseUID != secrets.stuid {
-            throw AccountSessionError.invalidResponse("CookieToken 响应账号与当前账号不匹配")
-        }
         var updated = secrets
-        updated.cookieToken = cookieToken
+        updated.cookieToken = try await exchangeToken(.cookieToken, secrets: secrets)
+        updated.cookieTokenIsV2 = true
         return updated
     }
 
     func refreshLToken(secrets: AccountSecrets) async throws -> AccountSecrets {
-        let url = URL(string: "https://passport-api.mihoyo.com/account/auth/api/getLTokenBySToken")!
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue(HoYoRequestSigner.cookieHeader(for: secrets, kind: .stoken), forHTTPHeaderField: "Cookie")
-        request.setValue(HoYoRequestSigner.dsHeader(url: url, body: nil, version: .gen2, salt: HoYoSalt.prod, includeLetters: true), forHTTPHeaderField: "DS")
-        request.applyBbsHeaders()
-        let response: HoYoResponse<LTokenPayload> = try await httpClient.send(request)
-        let payload = try response.requireDataPreservingRetcode()
-        let ltoken = payload.ltoken.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !ltoken.isEmpty else {
-            throw AccountSessionError.invalidResponse("LToken 为空")
-        }
         var updated = secrets
-        updated.ltoken = ltoken
+        updated.ltoken = try await exchangeToken(.ltoken, secrets: secrets)
+        updated.ltokenIsV2 = true
         return updated
+    }
+
+    private enum TokenKind: Int {
+        case ltoken = 2
+        case cookieToken = 4
+    }
+
+    private func exchangeToken(_ kind: TokenKind, secrets: AccountSecrets) async throws -> String {
+        let url = Self.exchangeURL
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        let payload = PassportTokenExchangeRequest(
+            dstTokenType: kind.rawValue,
+            srcToken: .init(token: secrets.stoken, tokenType: 1),
+            mid: secrets.mid
+        )
+        var body = String(decoding: try encoder.encode(payload), as: UTF8.self)
+        // Passport signs the bytes sent on the wire, including these escapes.
+        for (character, escape) in [("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"), ("=", "\\u003d"), ("'", "\\u0027")] {
+            body = body.replacingOccurrences(of: character, with: escape)
+        }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.httpMethod = "POST"
+        request.httpShouldHandleCookies = false
+        request.httpBody = Data(body.utf8)
+        request.applyBbsHeaders()
+        request.setValue("application/json; charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.setValue("Mozilla/5.0 (Linux; Android 12) Mobile miHoYoBBS/\(Self.passportAppVersion)", forHTTPHeaderField: "User-Agent")
+        request.setValue(Self.passportAppVersion, forHTTPHeaderField: "x-rpc-app_version")
+        request.setValue(Self.passportSDKVersion, forHTTPHeaderField: "x-rpc-sdk_version")
+        request.setValue(Self.passportSDKVersion, forHTTPHeaderField: "x-rpc-account_version")
+        request.setValue("12", forHTTPHeaderField: "x-rpc-sys_version")
+        request.setValue(Self.lifecycleID, forHTTPHeaderField: "x-rpc-lifecycle_id")
+        request.setValue(HoYoRequestSigner.dsHeader(url: url, body: body, version: .gen2, salt: HoYoSalt.prod, includeLetters: true), forHTTPHeaderField: "DS")
+        let response: HoYoResponse<PassportTokenExchangeResult> = try await httpClient.send(
+            request, delegate: PassportExchangeRedirectPolicy(), includeErrorBody: false
+        )
+        Self.logger.notice("Passport exchange type=\(kind.rawValue, privacy: .public) retcode=\(response.retcode, privacy: .public)")
+        let result = try response.requireDataPreservingRetcode()
+        if let accountID = result.userInfo?.aid ?? result.userInfo?.uid, accountID != secrets.stuid {
+            throw AccountSessionError.invalidResponse("凭据响应账号与当前账号不匹配")
+        }
+        guard let value = result.token?.token.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty,
+              result.token?.tokenType.map({ $0 == String(kind.rawValue) }) ?? true else {
+            throw AccountSessionError.invalidResponse("凭据为空或类型不匹配")
+        }
+        return value
     }
 
     private static func qrLoginResult(from response: HoYoResponse<QrLoginResultPayload>) throws -> QrLoginResultPayload {
@@ -151,6 +163,88 @@ struct MiHoYoPassportClient {
         }
 
         throw AccountSessionError.apiFailureResponse(retcode: response.retcode, message: response.message)
+    }
+}
+
+private struct PassportTokenExchangeRequest: Encodable {
+    struct Token: Encodable {
+        var token: String
+        var tokenType: Int
+
+        enum CodingKeys: String, CodingKey {
+            case token
+            case tokenType = "token_type"
+        }
+    }
+
+    var dstTokenType: Int
+    var srcToken: Token
+    var mid: String
+
+    enum CodingKeys: String, CodingKey {
+        case dstTokenType = "dst_token_type"
+        case srcToken = "src_token"
+        case mid
+    }
+}
+
+private struct PassportTokenExchangeResult: Decodable {
+    struct Token: Decodable {
+        var token: String
+        var tokenType: String?
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            token = try container.decode(String.self, forKey: .token)
+            tokenType = try container.stringOrInteger(forKey: .tokenType)
+        }
+
+        enum CodingKeys: String, CodingKey {
+            case token
+            case tokenType = "token_type"
+        }
+    }
+
+    struct Account: Decodable {
+        var aid: String?
+        var uid: String?
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            aid = try container.stringOrInteger(forKey: .aid)
+            uid = try container.stringOrInteger(forKey: .uid)
+        }
+
+        enum CodingKeys: String, CodingKey { case aid, uid }
+    }
+
+    var token: Token?
+    var userInfo: Account?
+
+    enum CodingKeys: String, CodingKey {
+        case token
+        case userInfo = "user_info"
+    }
+}
+
+private extension KeyedDecodingContainer {
+    func stringOrInteger(forKey key: Key) throws -> String? {
+        if let string = try? decode(String.self, forKey: key) {
+            return string.isEmpty ? nil : string
+        }
+        return try decodeIfPresent(Int64.self, forKey: key).map(String.init)
+    }
+}
+
+private final class PassportExchangeRedirectPolicy: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
     }
 }
 

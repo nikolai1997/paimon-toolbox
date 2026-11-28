@@ -15,7 +15,7 @@ struct MapWebSessionContext: Equatable {
     init(accountContext: SignInWebVerificationContext) {
         accountID = accountContext.accountID
         let permittedNames: Set<String> = [
-            "account_id", "account_id_v2", "cookie_token", "cookie_token_v2",
+            "account_id", "account_id_v2", "account_mid_v2", "cookie_token", "cookie_token_v2",
             "ltuid", "ltuid_v2", "ltmid", "ltmid_v2", "ltoken", "ltoken_v2"
         ]
         cookies = accountContext.cookies.filter { permittedNames.contains($0.name) }

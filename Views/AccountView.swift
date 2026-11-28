@@ -79,6 +79,19 @@ struct AccountView: View {
     @ViewBuilder
     private var messageSection: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if store.accountNeedsReauthentication {
+                VStack(alignment: .leading, spacing: 10) {
+                    statusBanner(
+                        text: "米游社登录已失效，自动签到已暂停。本地记录仍保留。",
+                        systemImage: "person.crop.circle.badge.exclamationmark",
+                        tint: .orange
+                    )
+                    qrLoginButton("重新扫码登录")
+                        .accessibilityIdentifier("account-reauthenticate-button")
+                }
+                .accessibilityIdentifier("account-session-expired-banner")
+            }
+
             if let success = store.successMessage, !success.isEmpty {
                 statusBanner(text: success, systemImage: "checkmark.circle.fill", tint: .green)
             }
@@ -129,19 +142,23 @@ struct AccountView: View {
             )
             .frame(maxWidth: .infinity)
 
-            Button {
-                isPresentingQRSheet = true
-                Task { await store.startQrLogin() }
-            } label: {
-                Label("扫码登录", systemImage: "qrcode")
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .disabled(store.isAccountBusy)
+            qrLoginButton("扫码登录")
         }
         .padding(20)
         .frame(maxWidth: .infinity)
         .glassPanel(cornerRadius: 18)
+    }
+
+    private func qrLoginButton(_ title: String) -> some View {
+        Button {
+            isPresentingQRSheet = true
+            Task { await store.startQrLogin() }
+        } label: {
+            Label(title, systemImage: "qrcode")
+        }
+        .buttonStyle(.borderedProminent)
+        .controlSize(.large)
+        .disabled(store.isAccountBusy)
     }
 
     private var signedInWorkspace: some View {
@@ -192,7 +209,7 @@ struct AccountView: View {
 
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(PresentationPrivacy.nickname(store.accountStatus.nickname ?? "已登录账号"))
+                        Text(PresentationPrivacy.nickname(store.accountStatus.nickname ?? "米游社账号"))
                             .font(.title2.bold())
                         if store.isAccountBusy {
                             ProgressView()
@@ -258,20 +275,25 @@ struct AccountView: View {
 
     private func signInSummary(_ summary: SignInSummary) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("签到概览")
+            Text(store.accountNeedsReauthentication ? "签到概览（上次同步）" : "签到概览")
                 .font(.headline)
 
             Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
                 GridRow {
                     infoMetric("本月累计", "\(summary.totalSignDay) 天")
                     infoMetric("签到月份", "\(summary.month) 月")
-                    infoMetric("今日状态", summary.isTodaySigned ? "已签到" : "待签到")
+                    infoMetric("今日状态", signInStatusText(for: summary))
                 }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(18)
         .glassPanel(cornerRadius: 18)
+    }
+
+    private func signInStatusText(for summary: SignInSummary) -> String {
+        if store.accountNeedsReauthentication { return "待重新登录" }
+        return summary.isTodaySigned ? "已签到" : "待签到"
     }
 
     private func rewardGrid(_ rewards: [SignInReward]) -> some View {
@@ -295,7 +317,7 @@ struct AccountView: View {
                 Label("立即签到", systemImage: "checkmark.seal")
             }
             .buttonStyle(.borderedProminent)
-            .disabled((store.accountStatus.signInSummary?.isTodaySigned ?? false) || store.isAccountBusy)
+            .disabled((store.accountStatus.signInSummary?.isTodaySigned ?? false) || store.isAccountBusy || store.accountNeedsReauthentication)
 
             if let resignInfo = store.accountResignInfo, resignInfo.signCountMissed > 0 {
                 Button {
@@ -304,7 +326,7 @@ struct AccountView: View {
                     Label("补签", systemImage: "calendar.badge.plus")
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(!resignInfo.canResign || store.isAccountBusy)
+                .disabled(!resignInfo.canResign || store.isAccountBusy || store.accountNeedsReauthentication)
                 .help(resignHelpText(resignInfo))
             }
 
@@ -314,7 +336,7 @@ struct AccountView: View {
                 Label("刷新", systemImage: "arrow.clockwise")
             }
             .buttonStyle(.bordered)
-            .disabled(store.isAccountBusy)
+            .disabled(store.isAccountBusy || store.accountNeedsReauthentication)
 
             Button(role: .destructive) {
                 store.signOutAccount()

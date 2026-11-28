@@ -17,6 +17,11 @@ final class AppStore {
     var overviewData: OverviewData = .empty
     var accountStatus: LocalAccountStatus = .signedOut {
         didSet {
+            if oldValue.accountID != accountStatus.accountID || oldValue.isSignedIn != accountStatus.isSignedIn {
+                accountNeedsReauthentication = accountStatus.isSignedIn && (accountStatus.accountID.map {
+                    tokenRefreshStore.needsReauthentication(accountID: $0)
+                } ?? false)
+            }
             if let uid = accountStatus.selectedRole?.uid, !uid.isEmpty {
                 selectedGachaUID = uid
             } else if oldValue.isSignedIn,
@@ -30,6 +35,7 @@ final class AppStore {
             }
         }
     }
+    private(set) var accountNeedsReauthentication = false
     var qrLoginSession: QrLoginSession?
     var qrLoginSessionID: UUID?
     var qrLoginState: QrLoginPollingState = .idle
@@ -217,12 +223,17 @@ final class AppStore {
         accountStatus = accountService.loadStatus()
         dailyNote = nil
         refreshGachaSummary()
-        if accountStatus.isSignedIn {
-            try? await refreshLoginTokensIfNeeded(now: now)
-            accountResignInfo = try? await accountService.loadResignInfo()
+        accountResignInfo = nil
+        if accountStatus.isSignedIn && !accountNeedsReauthentication {
+            do {
+                let refreshFailure = try await attemptProactiveTokenRefresh(now: now)
+                accountResignInfo = try await accountOperationWithTokenRefreshRetry(now: now, proactiveRefreshFailure: refreshFailure) {
+                    try await accountService.loadResignInfo()
+                }
+            } catch {
+                // Startup can still load local data when an optional account query fails.
+            }
             await refreshDeskDailyNoteIfNeeded(force: true)
-        } else {
-            accountResignInfo = nil
         }
 
         await refreshRemoteMetadataIfNeeded(
@@ -864,6 +875,12 @@ final class AppStore {
             let completedStatus = try await accountService.completeQrLogin(result: confirmedQrLoginResult)
             guard isActiveConfirmedQrLogin(sessionID: sessionID) else { return }
             accountStatus = completedStatus
+            if let accountID = completedStatus.accountID {
+                tokenRefreshStore.setNeedsReauthentication(false, accountID: accountID)
+            }
+            accountNeedsReauthentication = false
+            deskDailyNoteRefreshPaused = false
+            deskDailyNoteVerificationChallenge = nil
             dailyNote = nil
             startDeskDirectServer()
             refreshGachaSummary()
@@ -917,6 +934,7 @@ final class AppStore {
     }
 
     func refreshSignInStatus(now: Date = Date()) async {
+        guard !accountNeedsReauthentication else { return }
         isAccountBusy = true
         defer { isAccountBusy = false }
 
@@ -937,6 +955,8 @@ final class AppStore {
             successMessage = "签到状态已刷新"
             errorMessage = nil
             publishWidgetSnapshot()
+        } catch AccountSessionError.reauthenticationRequired {
+            // The account banner owns this message, independently of other errors.
         } catch {
             successMessage = nil
             errorMessage = "刷新签到状态失败：\(error.localizedDescription)"
@@ -972,6 +992,7 @@ final class AppStore {
 
     private func refreshDeskDailyNoteIfNeeded(force: Bool = false) async {
         guard accountStatus.isSignedIn,
+              !accountNeedsReauthentication,
               let requestedAccountID = accountStatus.accountID,
               !deskDailyNoteRefreshPaused,
               !deskDailyNoteRequestInFlight else { return }
@@ -1130,6 +1151,8 @@ final class AppStore {
         } catch let error as AccountSessionError {
             successMessage = nil
             switch error {
+            case .reauthenticationRequired:
+                return
             case .requiresVerification(let payload):
                 if let context = dailySignInContext(now: now),
                    await markDailySignInCompletedIfStatusRefreshShowsSigned(
@@ -1140,6 +1163,7 @@ final class AppStore {
                     publishWidgetSnapshot()
                     return
                 }
+                guard !accountNeedsReauthentication else { return }
                 markDailySignInFailureIfPossible(now: now)
                 accountVerification = AccountVerificationState(
                     message: error.localizedDescription,
@@ -1160,6 +1184,7 @@ final class AppStore {
     }
 
     private func claimDailyRewardIfNeeded(now: Date) async {
+        guard !accountNeedsReauthentication else { return }
         guard let context = dailySignInContext(now: now) else {
             errorMessage = "签到失败：未登录米游社账号或未绑定原神角色。"
             successMessage = nil
@@ -1182,8 +1207,8 @@ final class AppStore {
         defer { isAccountBusy = false }
 
         do {
-            try await refreshLoginTokensIfNeeded(now: now)
-            accountStatus = try await accountOperationWithTokenRefreshRetry(now: now) {
+            let refreshFailure = try await attemptProactiveTokenRefresh(now: now)
+            accountStatus = try await accountOperationWithTokenRefreshRetry(now: now, proactiveRefreshFailure: refreshFailure) {
                 try await accountService.refreshSignInStatus()
             }
             accountResignInfo = try? await accountService.loadResignInfo()
@@ -1198,7 +1223,7 @@ final class AppStore {
                 return
             }
 
-            accountStatus = try await accountOperationWithTokenRefreshRetry(now: now) {
+            accountStatus = try await accountOperationWithTokenRefreshRetry(now: now, proactiveRefreshFailure: refreshFailure) {
                 try await accountService.claimDailyReward(verification: nil)
             }
             try requireConfirmedDailySignIn()
@@ -1212,11 +1237,14 @@ final class AppStore {
         } catch let error as AccountSessionError {
             successMessage = nil
             switch error {
+            case .reauthenticationRequired:
+                return
             case .requiresVerification(let payload):
                 if await markDailySignInCompletedIfStatusRefreshShowsSigned(context, now: now, successMessage: "签到完成") {
                     publishWidgetSnapshot()
                     return
                 }
+                guard !accountNeedsReauthentication else { return }
                 markDailySignInFailure(context, now: now)
                 accountVerification = AccountVerificationState(
                     message: error.localizedDescription,
@@ -1260,6 +1288,8 @@ final class AppStore {
         } catch let error as AccountSessionError {
             successMessage = nil
             switch error {
+            case .reauthenticationRequired:
+                return
             case .requiresVerification(let payload):
                 accountVerification = AccountVerificationState(
                     message: error.localizedDescription,
@@ -1283,7 +1313,11 @@ final class AppStore {
         defer { isAccountBusy = false }
 
         do {
+            let accountID = accountStatus.accountID
             accountStatus = try accountService.signOut()
+            if let accountID {
+                tokenRefreshStore.setNeedsReauthentication(false, accountID: accountID)
+            }
             stopDeskDirectServer()
             deskDirectPairingRequest = nil
             dailyNote = nil
@@ -1325,6 +1359,7 @@ final class AppStore {
     private func performAutoSignInIfNeeded(now: Date) async {
         guard autoSignInStore.isEnabled,
               accountStatus.isSignedIn,
+              !accountNeedsReauthentication,
               !isAccountBusy,
               accountVerification == nil,
               let context = dailySignInContext(now: now) else {
@@ -1346,8 +1381,8 @@ final class AppStore {
         defer { isAccountBusy = false }
 
         do {
-            try await refreshLoginTokensIfNeeded(now: now)
-            accountStatus = try await accountOperationWithTokenRefreshRetry(now: now) {
+            let refreshFailure = try await attemptProactiveTokenRefresh(now: now)
+            accountStatus = try await accountOperationWithTokenRefreshRetry(now: now, proactiveRefreshFailure: refreshFailure) {
                 try await accountService.refreshSignInStatus()
             }
             guard accountStatus.signInSummary?.isTodaySigned != true else {
@@ -1355,7 +1390,7 @@ final class AppStore {
                 clearDailySignInFailure(context)
                 return
             }
-            accountStatus = try await accountOperationWithTokenRefreshRetry(now: now) {
+            accountStatus = try await accountOperationWithTokenRefreshRetry(now: now, proactiveRefreshFailure: refreshFailure) {
                 try await accountService.claimDailyReward(verification: nil)
             }
             try requireConfirmedDailySignIn()
@@ -1367,10 +1402,13 @@ final class AppStore {
         } catch let error as AccountSessionError {
             successMessage = nil
             switch error {
+            case .reauthenticationRequired:
+                return
             case .requiresVerification(let payload):
                 if await markDailySignInCompletedIfStatusRefreshShowsSigned(context, now: now, successMessage: "自动签到完成") {
                     return
                 }
+                guard !accountNeedsReauthentication else { return }
                 markDailySignInFailure(context, now: now)
                 accountVerification = AccountVerificationState(
                     message: error.localizedDescription,
@@ -1393,21 +1431,51 @@ final class AppStore {
 
     private func accountOperationWithTokenRefreshRetry<T: Sendable>(
         now: Date,
+        proactiveRefreshFailure: Error? = nil,
         operation: () async throws -> T
     ) async throws -> T {
+        guard !accountNeedsReauthentication else { throw AccountSessionError.reauthenticationRequired }
+        let accountID = accountStatus.accountID
         do {
             return try await operation()
         } catch {
             guard shouldRefreshLoginTokens(after: error) else {
                 throw error
             }
-            try await refreshLoginTokensIfNeeded(now: now, force: true)
-            return try await operation()
+            do {
+                if let proactiveRefreshFailure { throw proactiveRefreshFailure }
+                try await refreshLoginTokensIfNeeded(now: now, force: true)
+                return try await operation()
+            } catch {
+                guard let accountID, accountStatus.accountID == accountID,
+                      (error as? AccountSessionError)?.indicatesExpiredSession == true else { throw error }
+                tokenRefreshStore.setNeedsReauthentication(true, accountID: accountID)
+                accountNeedsReauthentication = true
+                accountVerification = nil
+                successMessage = nil
+                errorMessage = nil
+                cancelAutomaticSignInWake()
+                throw AccountSessionError.reauthenticationRequired
+            }
+        }
+    }
+
+    private func attemptProactiveTokenRefresh(now: Date) async throws -> Error? {
+        do {
+            try await refreshLoginTokensIfNeeded(now: now)
+            return nil
+        } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
+            if let accountError = error as? AccountSessionError {
+                if case .requiresVerification = accountError { throw accountError }
+                if let retcode = accountError.apiRetcode, [1034, 5003, -5003].contains(retcode) { throw accountError }
+            }
+            return error
         }
     }
 
     private func refreshLoginTokensIfNeeded(now: Date, force: Bool = false) async throws {
-        guard accountStatus.isSignedIn, let accountID = accountStatus.accountID else {
+        guard accountStatus.isSignedIn, !accountNeedsReauthentication, let accountID = accountStatus.accountID else {
             return
         }
         if !force,
@@ -1432,19 +1500,15 @@ final class AppStore {
             return false
         }
 
-        if let accountError = error as? AccountSessionError,
-           accountError.indicatesExpiredSession {
-            return true
+        if let accountError = error as? AccountSessionError, accountError.apiRetcode != nil {
+            return accountError.indicatesExpiredSession
         }
 
         let message = error.localizedDescription.lowercased()
         return message.contains("登录状态失效")
             || message.contains("重新登录")
             || message.contains("未登录")
-            || message.contains("cookie")
-            || message.contains("token")
-            || message.contains("stoken")
-            || message.contains("ltoken")
+            || ((message.contains("cookie") || message.contains("token")) && message.contains("失效"))
     }
 
     private func requireConfirmedDailySignIn() throws {
@@ -1540,6 +1604,7 @@ final class AppStore {
     private func nextAutomaticSignInMonitorDate(after now: Date) -> Date {
         guard autoSignInStore.isEnabled,
               accountStatus.isSignedIn,
+              !accountNeedsReauthentication,
               !isAccountBusy,
               accountVerification == nil,
               let context = dailySignInContext(now: now) else {
@@ -1648,6 +1713,7 @@ final class AppStore {
                 errorMessage = nil
                 return true
             }
+            if accountNeedsReauthentication { return false }
         }
 
         return false

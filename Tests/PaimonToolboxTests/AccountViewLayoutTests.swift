@@ -264,5 +264,8 @@ final class AccountViewLayoutTests: XCTestCase {
         XCTAssertTrue(sheetSource.contains("store.cancelQrLogin(sessionID:"))
         XCTAssertTrue(accountSource.contains(".onChange(of: store.confirmedQrLoginSessionID)"))
         XCTAssertTrue(accountSource.contains("finishConfirmedQrLogin(sessionID: sessionID)"))
+        XCTAssertFalse(sheetSource.contains("!store.accountStatus.isSignedIn"))
+        XCTAssertTrue(accountSource.contains("qrLoginButton(\"重新扫码登录\")"))
+        XCTAssertTrue(accountSource.contains("account-session-expired-banner"))
     }
 }

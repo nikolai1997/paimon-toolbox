@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 @MainActor
 protocol AccountSessionServicing {
@@ -33,6 +34,7 @@ extension AccountSessionServicing {
 }
 
 struct LocalAccountSessionService: AccountSessionServicing {
+    private static let logger = Logger(subsystem: "com.nikolai.paimon-toolbox", category: "AccountSession")
     private static let deviceFingerprintRefreshInterval: TimeInterval = 7 * 24 * 60 * 60
     private let metadataStore: AccountMetadataStoring
     private let secretStore: AccountSecretStoring
@@ -92,12 +94,9 @@ struct LocalAccountSessionService: AccountSessionServicing {
     }
 
     func completeQrLogin(result: QrLoginResultPayload) async throws -> LocalAccountStatus {
-        var secrets = try result.accountSecrets()
-        secrets = try await runAccountSyncStep("获取 LToken") {
-            try await passportClient.refreshLToken(secrets: secrets)
-        }
-        secrets = try await runAccountSyncStep("获取 CookieToken") {
-            try await passportClient.refreshCookieToken(secrets: secrets)
+        let current = try result.accountSecrets()
+        let secrets = try await runAccountSyncStep("同步登录凭据") {
+            try await exchangeSessionTokens(current)
         }
 
         let roles = try await runAccountSyncStep("加载原神角色") {
@@ -119,11 +118,16 @@ struct LocalAccountSessionService: AccountSessionServicing {
         }
         let metadata = AccountMetadata(account: account, selectedRole: role, lastSummary: summary)
 
+        let previousSecrets = try secretStore.load(accountID: account.accountID)
         try secretStore.save(secrets, accountID: account.accountID)
         do {
             try metadataStore.save(metadata)
         } catch {
-            try secretStore.delete(accountID: account.accountID)
+            if let previousSecrets {
+                try secretStore.save(previousSecrets, accountID: account.accountID)
+            } else {
+                try secretStore.delete(accountID: account.accountID)
+            }
             throw error
         }
 
@@ -133,10 +137,20 @@ struct LocalAccountSessionService: AccountSessionServicing {
     private func runAccountSyncStep<T: Sendable>(_ name: String, operation: () async throws -> T) async throws -> T {
         do {
             return try await operation()
-        } catch let error as AccountSessionError {
-            throw AccountSessionError.stepFailed(name, error.localizedDescription)
         } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
             throw AccountSessionError.stepFailed(name, error.localizedDescription)
+        }
+    }
+
+    private func exchangeSessionTokens(_ current: AccountSecrets) async throws -> AccountSecrets {
+        let secrets = try await passportClient.refreshCookieToken(secrets: current)
+        do {
+            return try await passportClient.refreshLToken(secrets: secrets)
+        } catch let error as AccountSessionError where error.isTemporaryTokenServiceFailure {
+            // A valid CookieToken is sufficient for roles and check-in.
+            Self.logger.notice("LToken temporarily unavailable; keeping existing LToken")
+            return secrets
         }
     }
 
@@ -193,9 +207,7 @@ struct LocalAccountSessionService: AccountSessionServicing {
     func refreshLoginTokens() async throws -> LocalAccountStatus {
         let metadata = try requireMetadata()
         let role = try requireRole(metadata)
-        var secrets = try requireSecrets(metadata)
-        secrets = try await passportClient.refreshLToken(secrets: secrets)
-        secrets = try await passportClient.refreshCookieToken(secrets: secrets)
+        let secrets = try await exchangeSessionTokens(requireSecrets(metadata))
 
         let summary = try await signInClient.loadSummary(role: role, secrets: secrets)
         let account = await refreshedAccountProfile(metadata.account)
@@ -220,7 +232,8 @@ struct LocalAccountSessionService: AccountSessionServicing {
             cookieToken: cookieToken,
             ltoken: secrets.ltoken,
             selectedRole: metadata.selectedRole,
-            stoken: secrets.stoken
+            stoken: secrets.stoken,
+            usesV2CookieToken: secrets.cookieTokenIsV2 == true
         )
     }
 

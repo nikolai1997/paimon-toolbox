@@ -178,8 +178,7 @@ struct QRCodeLoginSheet: View {
     private func pollLoginStatus(ticket: String, sessionID: UUID) async {
         while !Task.isCancelled,
               store.qrLoginSessionID == sessionID,
-              store.qrLoginSession?.ticket == ticket,
-              !store.accountStatus.isSignedIn {
+              store.qrLoginSession?.ticket == ticket {
             do {
                 try await Task.sleep(nanoseconds: 3_000_000_000)
             } catch {

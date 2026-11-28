@@ -7,6 +7,7 @@ enum AccountSessionError: Error, LocalizedError, Equatable {
     case apiFailureResponse(retcode: Int, message: String)
     case invalidResponse(String)
     case missingAccount
+    case reauthenticationRequired
     case missingRole
     case requiresVerification(SignInResultPayload)
     case qrLoginPending(QrLoginPollingState)
@@ -29,6 +30,8 @@ enum AccountSessionError: Error, LocalizedError, Equatable {
             return "响应内容无效：\(message)"
         case .missingAccount:
             return "请先登录米哈游账号"
+        case .reauthenticationRequired:
+            return "米游社登录已失效，请重新扫码登录。"
         case .missingRole:
             return "没有找到已绑定的原神角色"
         case .requiresVerification(let payload):
@@ -76,6 +79,17 @@ enum AccountSessionError: Error, LocalizedError, Equatable {
     var indicatesExpiredSession: Bool {
         guard let apiRetcode else { return false }
         return [-100, -101].contains(apiRetcode)
+    }
+
+    var isTemporaryTokenServiceFailure: Bool {
+        switch self {
+        case .apiFailureResponse(let retcode, let message):
+            return ![-100, -101, -5003, 5003, 1034].contains(retcode) && message.contains("系统请求失败")
+        case .networkFailure(let detail):
+            return detail?.hasPrefix("HTTP 5") == true
+        default:
+            return false
+        }
     }
 }
 

@@ -37,7 +37,7 @@ python3 script/prepare_software_update.py --notes docs/releases/版本号.md
 
 软件备用下载使用 `Resources/software-update.json` 中的 `quarkShareURL`。
 夸克安装包目录为“软件/派蒙工具箱”，分享链接保持不变。
-当前软件版本号为 `0.1.7`；夸克仅保留最近 3 个正式版本。
+当前软件版本号为 `0.1.8`；夸克仅保留最近 3 个正式版本。
 只同步 GitHub 已发布且非 Draft、非 Pre-release 的 Release 安装包。
 测试包、调试包、候选版及尚未正式发布的本地打包产物不上传，即使文件名使用正式版号也不例外。
 上传前从正式 Release 取得 DMG，并核对其 SHA-256；不能仅凭文件名判断是否为正式版。

@@ -547,6 +547,40 @@ final class AccountSessionStateTests: XCTestCase {
     }
 
     @MainActor
+    func testLoadPromptsForQrLoginWhenRenewalAndAccountQueryRejectSession() async {
+        let service = MockAccountSessionService()
+        service.loadStatusResult = Self.signedInStatus(isTodaySigned: true)
+        service.tokenRefreshError = AccountSessionError.apiFailureResponse(retcode: -101, message: "renewal rejected")
+        service.resignInfoError = AccountSessionError.apiFailureResponse(retcode: -100, message: "session expired")
+        let tokenStore = MockAccountTokenRefreshStore()
+        let store = AppStore(accountService: service, autoSignInStore: MockAutoSignInStore(isEnabled: false), tokenRefreshStore: tokenStore)
+
+        await store.load(autoRefreshRemoteMetadata: false)
+
+        XCTAssertTrue(store.accountStatus.isSignedIn)
+        XCTAssertTrue(store.accountNeedsReauthentication)
+        XCTAssertTrue(tokenStore.needsReauthentication(accountID: "10001"))
+        XCTAssertEqual(service.refreshLoginTokensCallCount, 1)
+        XCTAssertEqual(service.loadResignInfoCallCount, 1)
+        XCTAssertEqual(service.loadDailyNoteCallCount, 0)
+    }
+
+    @MainActor
+    func testLoadDoesNotRequireQrLoginWhenRenewalFailsTemporarily() async {
+        let service = MockAccountSessionService()
+        service.loadStatusResult = Self.signedInStatus(isTodaySigned: true)
+        service.tokenRefreshError = URLError(.timedOut)
+        service.resignInfoError = AccountSessionError.apiFailureResponse(retcode: -100, message: "session expired")
+        let store = AppStore(accountService: service, autoSignInStore: MockAutoSignInStore(isEnabled: false), tokenRefreshStore: MockAccountTokenRefreshStore())
+
+        await store.load(autoRefreshRemoteMetadata: false)
+
+        XCTAssertFalse(store.accountNeedsReauthentication)
+        XCTAssertEqual(service.refreshLoginTokensCallCount, 1)
+        XCTAssertEqual(service.loadResignInfoCallCount, 1)
+    }
+
+    @MainActor
     func testLoadAutomaticallySignsInOnceWhenScheduledTimeHasArrived() async {
         let accountService = MockAccountSessionService()
         accountService.loadStatusResult = Self.signedInStatus(isTodaySigned: false)
@@ -1071,6 +1105,129 @@ final class AccountSessionStateTests: XCTestCase {
         XCTAssertEqual(accountService.refreshSignInStatusCallCount, 2)
         XCTAssertEqual(accountService.refreshLoginTokensCallCount, 1)
         XCTAssertEqual(store.accountStatus.signInSummary?.isTodaySigned, true)
+        XCTAssertFalse(store.accountNeedsReauthentication)
+    }
+
+    @MainActor
+    func testRefreshMarksSessionExpiredOnlyAfterRenewalAndSecondRejection() async throws {
+        let service = MockAccountSessionService()
+        let cached = Self.signedInStatus(isTodaySigned: false)
+        service.loadStatusResult = cached
+        service.refreshLoginTokensResult = cached
+        service.refreshSignInStatusResults = [
+            .failure(AccountSessionError.apiFailureResponse(retcode: -100, message: "rejected")),
+            .failure(AccountSessionError.apiFailureResponse(retcode: -101, message: "rejected again"))
+        ]
+        let suite = "AccountSessionStateTests.\(UUID())"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let tokenStore = UserDefaultsAccountTokenRefreshStore(defaults: defaults)
+        let autoStore = MockAutoSignInStore(isEnabled: true)
+        let now = Self.cnDate(year: 2026, month: 9, day: 5, hour: 10)
+        autoStore.setScheduledAttemptDate(
+            now.addingTimeInterval(-60), accountID: "10001", uid: "100000001",
+            serverDay: Self.scheduledAttemptIdentifier("cn_gf01:2026-09-05")
+        )
+        let store = AppStore(accountService: service, autoSignInStore: autoStore, tokenRefreshStore: tokenStore)
+        store.accountStatus = cached
+
+        await store.refreshSignInStatus(now: now)
+
+        XCTAssertTrue(store.accountNeedsReauthentication)
+        XCTAssertEqual(store.accountStatus, cached)
+        XCTAssertTrue(tokenStore.needsReauthentication(accountID: "10001"))
+        XCTAssertFalse(tokenStore.needsReauthentication(accountID: "another-account"))
+        XCTAssertEqual(service.refreshSignInStatusCallCount, 2)
+        XCTAssertEqual(service.refreshLoginTokensCallCount, 1)
+        XCTAssertNil(store.accountVerification)
+
+        let reopened = AppStore(
+            accountService: service, autoSignInStore: autoStore,
+            tokenRefreshStore: UserDefaultsAccountTokenRefreshStore(defaults: defaults)
+        )
+        await reopened.load(autoRefreshRemoteMetadata: false, now: now)
+        await reopened.refreshSignInStatus(now: now)
+        await reopened.runAutomaticSignInCheck(now: now)
+
+        XCTAssertTrue(reopened.accountNeedsReauthentication)
+        XCTAssertEqual(reopened.accountStatus, cached)
+        XCTAssertEqual(service.refreshSignInStatusCallCount, 2)
+        XCTAssertEqual(service.refreshLoginTokensCallCount, 1)
+        XCTAssertEqual(service.claimDailyRewardCallCount, 0)
+    }
+
+    @MainActor
+    func testAutoSignInPausesOnExpiredSessionAndResumesAfterConfirmedQrLogin() async {
+        let service = MockAccountSessionService()
+        let cached = Self.signedInStatus(isTodaySigned: false)
+        service.refreshSignInStatusResults = [.failure(AccountSessionError.apiFailureResponse(retcode: -100, message: "expired"))]
+        service.tokenRefreshError = AccountSessionError.apiFailureResponse(retcode: -100, message: "renewal rejected")
+        let tokenStore = MockAccountTokenRefreshStore()
+        let autoStore = MockAutoSignInStore(isEnabled: true)
+        let now = Self.cnDate(year: 2026, month: 9, day: 5, hour: 10)
+        tokenStore.setLastRefreshDate(now, accountID: "10001")
+        autoStore.setScheduledAttemptDate(
+            now.addingTimeInterval(-60), accountID: "10001", uid: "100000001",
+            serverDay: Self.scheduledAttemptIdentifier("cn_gf01:2026-09-05")
+        )
+        let store = AppStore(accountService: service, autoSignInStore: autoStore, tokenRefreshStore: tokenStore)
+        store.accountStatus = cached
+
+        await store.runAutomaticSignInCheck(now: now)
+        await store.runAutomaticSignInCheck(now: now)
+
+        XCTAssertTrue(store.accountNeedsReauthentication)
+        XCTAssertEqual(service.refreshSignInStatusCallCount, 1)
+        XCTAssertEqual(service.refreshLoginTokensCallCount, 1)
+        XCTAssertEqual(service.claimDailyRewardCallCount, 0)
+
+        service.tokenRefreshError = nil
+        service.completeQrLoginResult = cached
+        service.refreshSignInStatusResult = cached
+        service.claimDailyRewardResult = Self.signedInStatus(isTodaySigned: true)
+        let sessionID = UUID()
+        store.qrLoginSessionID = sessionID
+        store.confirmedQrLoginSessionID = sessionID
+        store.confirmedQrLoginResult = QrLoginResultPayload(
+            status: "Confirmed", tokens: [QrLoginToken(tokenType: 1, token: "dummy")],
+            userInfo: QrLoginUserInfo(aid: "10001", mid: "mid", nickname: nil)
+        )
+        await store.finishConfirmedQrLogin(sessionID: sessionID, now: now)
+
+        XCTAssertFalse(store.accountNeedsReauthentication)
+        XCTAssertFalse(tokenStore.needsReauthentication(accountID: "10001"))
+        XCTAssertEqual(service.claimDailyRewardCallCount, 1)
+        XCTAssertEqual(store.successMessage, "自动签到完成")
+    }
+
+    @MainActor
+    func testExpiredCookieWithTemporaryRenewalFailureDoesNotRequireQrLogin() async {
+        let service = MockAccountSessionService()
+        service.refreshSignInStatusResults = [.failure(AccountSessionError.apiFailureResponse(retcode: -100, message: "expired"))]
+        service.tokenRefreshError = AccountSessionError.apiFailureResponse(retcode: -1, message: "系统请求失败，请返回重试")
+        let store = AppStore(accountService: service, tokenRefreshStore: MockAccountTokenRefreshStore())
+        store.accountStatus = Self.signedInStatus(isTodaySigned: false)
+
+        await store.refreshSignInStatus()
+
+        XCTAssertFalse(store.accountNeedsReauthentication)
+        XCTAssertEqual(service.refreshLoginTokensCallCount, 1)
+        XCTAssertEqual(service.refreshSignInStatusCallCount, 1)
+        XCTAssertTrue(store.errorMessage?.contains("系统请求失败") == true)
+    }
+
+    @MainActor
+    func testVerificationResponseIsNotTreatedAsExpiredSession() async {
+        let service = MockAccountSessionService()
+        service.refreshSignInStatusResults = [.failure(AccountSessionError.apiFailureResponse(retcode: 1034, message: "请验证后重新登录"))]
+        let store = AppStore(accountService: service, tokenRefreshStore: MockAccountTokenRefreshStore())
+        store.accountStatus = Self.signedInStatus(isTodaySigned: false)
+
+        await store.refreshSignInStatus()
+
+        XCTAssertFalse(store.accountNeedsReauthentication)
+        XCTAssertEqual(service.refreshLoginTokensCallCount, 0)
+        XCTAssertTrue(store.errorMessage?.contains("请验证") == true)
     }
 
     @MainActor
@@ -1207,6 +1364,101 @@ final class AccountSessionStateTests: XCTestCase {
     }
 
     @MainActor
+    func testAutomaticSignInContinuesWithExistingSessionWhenScheduledRenewalFails() async {
+        let service = MockAccountSessionService()
+        service.refreshError = AccountSessionError.apiFailureResponse(retcode: -1, message: "系统请求失败，请返回重试")
+        service.refreshSignInStatusResults = [.success(Self.signedInStatus(isTodaySigned: false))]
+        service.claimDailyRewardResult = Self.signedInStatus(isTodaySigned: true)
+        let autoSignInStore = MockAutoSignInStore(isEnabled: true)
+        let now = Self.cnDate(year: 2026, month: 9, day: 5, hour: 10)
+        autoSignInStore.setScheduledAttemptDate(
+            now.addingTimeInterval(-60), accountID: "10001", uid: "100000001",
+            serverDay: Self.scheduledAttemptIdentifier("cn_gf01:2026-09-05")
+        )
+        let store = AppStore(accountService: service, autoSignInStore: autoSignInStore, tokenRefreshStore: MockAccountTokenRefreshStore())
+        store.accountStatus = Self.signedInStatus(isTodaySigned: false)
+
+        await store.runAutomaticSignInCheck(now: now)
+
+        XCTAssertEqual(service.refreshLoginTokensCallCount, 1)
+        XCTAssertEqual(service.refreshSignInStatusCallCount, 1)
+        XCTAssertEqual(service.claimDailyRewardCallCount, 1)
+        XCTAssertEqual(store.successMessage, "自动签到完成")
+    }
+
+    @MainActor
+    func testManualSignInDoesNotRetryFailedRenewalWhenExistingSessionIsExpired() async {
+        let service = MockAccountSessionService()
+        service.refreshError = AccountSessionError.apiFailureResponse(retcode: -1, message: "系统请求失败，请返回重试")
+        service.refreshSignInStatusResults = [.failure(AccountSessionError.apiFailureResponse(retcode: -100, message: "expired"))]
+        let store = AppStore(accountService: service, autoSignInStore: MockAutoSignInStore(isEnabled: false), tokenRefreshStore: MockAccountTokenRefreshStore())
+        store.accountStatus = Self.signedInStatus(isTodaySigned: false)
+
+        await store.claimDailyReward(now: Self.cnDate(year: 2026, month: 9, day: 5, hour: 10))
+
+        XCTAssertEqual(service.refreshLoginTokensCallCount, 1)
+        XCTAssertEqual(service.refreshSignInStatusCallCount, 1)
+        XCTAssertEqual(service.claimDailyRewardCallCount, 0)
+        XCTAssertTrue(store.errorMessage?.contains("系统请求失败") == true)
+    }
+
+    @MainActor
+    func testConfirmedQrLoginSyncsRolesAndSignInWhenLTokenServiceFails() async throws {
+        let metadataStore = MockMetadataStore(metadata: nil)
+        let secretStore = RecordingSecretStore(accountID: "unused", secrets: AccountSecrets(
+            stuid: "unused", stoken: "unused", mid: "unused", cookieToken: nil, ltoken: nil
+        ))
+        AccountSessionURLProtocol.requestHandler = { request in
+            let body: String
+            switch request.url?.path() {
+            case "/account/ma-cn-session/app/exchange":
+                let fields = try JSONSerialization.jsonObject(with: request.capturedBodyData ?? Data()) as? [String: Any]
+                if fields?["dst_token_type"] as? Int == 4 {
+                    body = #"{"retcode":0,"message":"OK","data":{"token":{"token_type":4,"token":"new-cookie"},"user_info":{"aid":10001}}}"#
+                } else {
+                    body = #"{"retcode":-1,"message":"系统请求失败，请返回重试","data":null}"#
+                }
+            case "/binding/api/getUserGameRolesByCookie", "/event/luna/home", "/event/luna/info":
+                XCTAssertEqual(request.value(forHTTPHeaderField: "Cookie"), "account_id_v2=10001;account_mid_v2=mid-value;cookie_token_v2=new-cookie")
+                switch request.url?.lastPathComponent {
+                case "getUserGameRolesByCookie":
+                    body = #"{"retcode":0,"message":"OK","data":{"list":[{"game_biz":"hk4e_cn","game_uid":"100000001","region":"cn_gf01","nickname":"Traveler","level":60}]}}"#
+                case "home":
+                    body = #"{"retcode":0,"message":"OK","data":{"month":11,"awards":[]}}"#
+                default:
+                    body = #"{"retcode":0,"message":"OK","data":{"total_sign_day":10,"today":"2026-11-27","is_sign":true}}"#
+                }
+            case "/user/wapi/getUserFullInfo":
+                body = #"{"retcode":0,"message":"OK","data":{"user_info":{"nickname":"Traveler"}}}"#
+            default:
+                throw URLError(.unsupportedURL)
+            }
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
+        }
+        defer { AccountSessionURLProtocol.requestHandler = nil }
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [AccountSessionURLProtocol.self]
+        let httpClient = HoYoHTTPClient(session: URLSession(configuration: configuration))
+        let service = LocalAccountSessionService(
+            metadataStore: metadataStore, secretStore: secretStore,
+            passportClient: MiHoYoPassportClient(httpClient: httpClient),
+            userClient: MiHoYoUserClient(httpClient: httpClient),
+            bindingClient: MiHoYoBindingClient(httpClient: httpClient),
+            signInClient: GenshinSignInClient(httpClient: httpClient)
+        )
+        let status = try await service.completeQrLogin(result: QrLoginResultPayload(
+            status: "Confirmed", tokens: [QrLoginToken(tokenType: 1, token: "stoken-value")],
+            userInfo: QrLoginUserInfo(aid: "10001", mid: "mid-value", nickname: nil)
+        ))
+        XCTAssertTrue(status.isSignedIn)
+        XCTAssertEqual(status.selectedRole?.uid, "100000001")
+        XCTAssertEqual(status.signInSummary?.isTodaySigned, true)
+        XCTAssertEqual(service.loadStatus(), status)
+        XCTAssertNil(try secretStore.load(accountID: "10001")?.ltoken)
+        XCTAssertEqual(try secretStore.load(accountID: "10001")?.cookieToken, "new-cookie")
+    }
+
+    @MainActor
     func testRefreshLoginTokensKeepsOldSecretsWhenCandidateSummaryFails() async throws {
         let accountID = "10001"
         let oldSecrets = AccountSecrets(
@@ -1227,12 +1479,14 @@ final class AccountSessionStateTests: XCTestCase {
             let body: String
             let statusCode: Int
             switch path {
-            case let value where value.hasSuffix("/getLTokenBySToken"):
+            case "/account/ma-cn-session/app/exchange":
                 statusCode = 200
-                body = #"{"retcode":0,"message":"OK","data":{"ltoken":"new-ltoken"}}"#
-            case let value where value.hasSuffix("/getCookieAccountInfoBySToken"):
-                statusCode = 200
-                body = #"{"retcode":0,"message":"OK","data":{"uid":"10001","cookie_token":"new-cookie"}}"#
+                let fields = try JSONSerialization.jsonObject(with: request.capturedBodyData ?? Data()) as? [String: Any]
+                if fields?["dst_token_type"] as? Int == 4 {
+                    body = #"{"retcode":0,"message":"OK","data":{"token":{"token_type":4,"token":"new-cookie"}}}"#
+                } else {
+                    body = #"{"retcode":0,"message":"OK","data":{"token":{"token_type":2,"token":"new-ltoken"}}}"#
+                }
             default:
                 statusCode = 500
                 body = #"{"message":"summary unavailable"}"#
@@ -1487,6 +1741,7 @@ private final class MockAccountSessionService: AccountSessionServicing {
     var claimDailyRewardResult: LocalAccountStatus = .signedOut
     var claimResignRewardResult: LocalAccountStatus = .signedOut
     var resignInfoResult: SignInResignInfoPayload?
+    var resignInfoError: Error?
     var signOutResult: LocalAccountStatus = .signedOut
     var loadStatusResult: LocalAccountStatus = .signedOut
     var dailyNoteResult: DeskBridgeDailyNote?
@@ -1497,6 +1752,7 @@ private final class MockAccountSessionService: AccountSessionServicing {
     var startError: Error?
     var completeError: Error?
     var refreshError: Error?
+    var tokenRefreshError: Error?
     var claimError: Error?
     var claimResignError: Error?
     var signOutError: Error?
@@ -1566,6 +1822,7 @@ private final class MockAccountSessionService: AccountSessionServicing {
 
     func loadResignInfo() async throws -> SignInResignInfoPayload {
         loadResignInfoCallCount += 1
+        if let resignInfoError { throw resignInfoError }
         guard let resignInfoResult else {
             throw AccountSessionError.missingAccount
         }
@@ -1580,6 +1837,7 @@ private final class MockAccountSessionService: AccountSessionServicing {
 
     func refreshLoginTokens() async throws -> LocalAccountStatus {
         refreshLoginTokensCallCount += 1
+        if let tokenRefreshError { throw tokenRefreshError }
         if let refreshError { throw refreshError }
         return refreshLoginTokensResult ?? loadStatusResult
     }
@@ -1787,6 +2045,7 @@ private final class MockAutoSignInStore: AutoSignInStoring {
 
 private final class MockAccountTokenRefreshStore: AccountTokenRefreshStoring {
     private var refreshDates: [String: Date] = [:]
+    private var expiredAccountIDs: Set<String> = []
 
     func lastRefreshDate(accountID: String) -> Date? {
         refreshDates[accountID]
@@ -1794,6 +2053,18 @@ private final class MockAccountTokenRefreshStore: AccountTokenRefreshStoring {
 
     func setLastRefreshDate(_ date: Date, accountID: String) {
         refreshDates[accountID] = date
+    }
+
+    func needsReauthentication(accountID: String) -> Bool {
+        expiredAccountIDs.contains(accountID)
+    }
+
+    func setNeedsReauthentication(_ required: Bool, accountID: String) {
+        if required {
+            expiredAccountIDs.insert(accountID)
+        } else {
+            expiredAccountIDs.remove(accountID)
+        }
     }
 }
 

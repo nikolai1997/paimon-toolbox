@@ -45,6 +45,8 @@ struct AccountSecrets: Codable, Equatable {
     var mid: String
     var cookieToken: String?
     var ltoken: String?
+    var cookieTokenIsV2: Bool? = nil
+    var ltokenIsV2: Bool? = nil
     /// A stable per-account fingerprint used by the game-record API. It is
     /// stored with the encrypted local session and never exported to Bridge.
     var deviceFingerprint: String? = nil
@@ -96,6 +98,7 @@ struct SignInWebVerificationContext: Equatable {
     /// The current sign-in page uses this cookie to recover the same account
     /// and selected role as the native API session.
     var stoken: String? = nil
+    var usesV2CookieToken = false
 
     var cookies: [AccountWebCookie] {
         var result = [
@@ -111,6 +114,9 @@ struct SignInWebVerificationContext: Equatable {
             result.append(AccountWebCookie(name: "stoken_v2", value: stoken))
         }
         if let mid, !mid.isEmpty {
+            if usesV2CookieToken {
+                result.append(AccountWebCookie(name: "account_mid_v2", value: mid))
+            }
             result.append(AccountWebCookie(name: "ltmid", value: mid))
             result.append(AccountWebCookie(name: "ltmid_v2", value: mid))
         }

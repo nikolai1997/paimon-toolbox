@@ -228,22 +228,15 @@ struct GenshinDailyNoteClient: Sendable {
         return observedAt.addingTimeInterval(TimeInterval(seconds))
     }
 
-    /// Snap Hutao sends game-record reads with CookieToken and LToken only.
-    /// Its cookie values are deliberately kept to the original four fields;
-    /// the v2 and MID variants belong to browser sessions, not this API read.
     private static func dailyNoteCookieHeader(for secrets: AccountSecrets) -> String {
-        var values: [String] = []
-        if let cookieToken = secrets.cookieToken, !cookieToken.isEmpty {
-            values += [
-                "account_id=\(secrets.stuid)",
-                "cookie_token=\(cookieToken)",
-            ]
-        }
+        let cookieTokenHeader = HoYoRequestSigner.cookieHeader(for: secrets, kind: .cookieToken)
+        var values = cookieTokenHeader.isEmpty ? [] : [cookieTokenHeader]
         if let ltoken = secrets.ltoken, !ltoken.isEmpty {
-            values += [
-                "ltuid=\(secrets.stuid)",
-                "ltoken=\(ltoken)",
-            ]
+            if secrets.ltokenIsV2 == true {
+                values.append("ltuid_v2=\(secrets.stuid);ltmid_v2=\(secrets.mid);ltoken_v2=\(ltoken)")
+            } else {
+                values.append("ltuid=\(secrets.stuid);ltoken=\(ltoken)")
+            }
         }
         return values.joined(separator: ";")
     }

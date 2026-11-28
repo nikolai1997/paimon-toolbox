@@ -80,6 +80,9 @@ enum HoYoRequestSigner {
             guard let cookieToken = secrets.cookieToken, !cookieToken.isEmpty else {
                 return ""
             }
+            if secrets.cookieTokenIsV2 == true {
+                return "account_id_v2=\(secrets.stuid);account_mid_v2=\(secrets.mid);cookie_token_v2=\(cookieToken)"
+            }
             return "account_id=\(secrets.stuid);cookie_token=\(cookieToken)"
         }
     }

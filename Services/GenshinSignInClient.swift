@@ -74,7 +74,7 @@ struct GenshinSignInClient {
         let url = URL(string: "https://api-takumi.mihoyo.com/event/luna/resign_info?lang=zh-cn&act_id=\(HoYoConstants.lunaActivityID)&uid=\(role.uid)&region=\(role.region)")!
         let request = try signedRequest(url: url, method: "GET", body: nil, secrets: secrets)
         let response: HoYoResponse<SignInResignInfoPayload> = try await httpClient.send(request)
-        return try response.requireData()
+        return try response.requireDataPreservingRetcode()
     }
 
     func resign(
@@ -100,21 +100,21 @@ struct GenshinSignInClient {
             }
             return SignInResultPayload(success: 0, riskCode: response.retcode, gt: nil, challenge: nil)
         }
-        return try response.requireData()
+        return try response.requireDataPreservingRetcode()
     }
 
     private func loadRewardHome(secrets: AccountSecrets) async throws -> SignInRewardHomePayload {
         let url = URL(string: "https://api-takumi.mihoyo.com/event/luna/home?lang=zh-cn&act_id=\(HoYoConstants.lunaActivityID)")!
         let request = try signedRequest(url: url, method: "GET", body: nil, secrets: secrets)
         let response: HoYoResponse<SignInRewardHomePayload> = try await httpClient.send(request)
-        return try response.requireData()
+        return try response.requireDataPreservingRetcode()
     }
 
     private func loadInfo(role: GenshinRole, secrets: AccountSecrets) async throws -> SignInInfoPayload {
         let url = URL(string: "https://api-takumi.mihoyo.com/event/luna/info?lang=zh-cn&act_id=\(HoYoConstants.lunaActivityID)&uid=\(role.uid)&region=\(role.region)")!
         let request = try signedRequest(url: url, method: "GET", body: nil, secrets: secrets)
         let response: HoYoResponse<SignInInfoPayload> = try await httpClient.send(request)
-        return try response.requireData()
+        return try response.requireDataPreservingRetcode()
     }
 
     private func signedRequest(

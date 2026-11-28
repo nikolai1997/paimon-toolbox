@@ -1,3 +1,4 @@
+import CryptoKit
 import XCTest
 @testable import PaimonToolbox
 
@@ -28,36 +29,45 @@ final class MiHoYoPassportClientTests: XCTestCase {
         XCTAssertNotNil(headers["x-rpc-device_id"])
     }
 
-    func testRefreshCookieTokenUsesBbsRpcHeaders() async throws {
+    func testRefreshCookieTokenSignsThePassportExchangeBody() async throws {
         let capturedRequest = expectation(description: "Captured refresh cookie token request")
-        var headers: [String: String] = [:]
+        var captured: URLRequest?
+        var sentBody: Data?
         CapturingURLProtocol.requestHandler = { request in
-            headers = request.allHTTPHeaderFields ?? [:]
+            captured = request
+            sentBody = request.capturedBodyData
             capturedRequest.fulfill()
-            let body = #"{"retcode":0,"message":"OK","data":{"uid":"10001","cookie_token":"cookie-token"}}"#
+            let body = #"{"retcode":0,"message":"OK","data":{"user_info":{"aid":10001},"token":{"token_type":"4","token":"cookie-token"}}}"#
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
         }
 
         let client = MiHoYoPassportClient(httpClient: HoYoHTTPClient(session: Self.capturingSession()))
-        _ = try await client.refreshCookieToken(
-            secrets: AccountSecrets(stuid: "10001", stoken: "stoken-value", mid: "mid-value", cookieToken: nil, ltoken: nil)
+        let result = try await client.refreshCookieToken(
+            secrets: AccountSecrets(stuid: "10001", stoken: "stoken=<&>'/", mid: "mid-value", cookieToken: nil, ltoken: nil)
         )
         await fulfillment(of: [capturedRequest], timeout: 1)
 
-        XCTAssertEqual(headers["x-rpc-aigis"], "")
-        XCTAssertEqual(headers["x-rpc-app_id"], "bll8iq97cem8")
-        XCTAssertEqual(headers["x-rpc-app_version"], "2.95.1")
-        XCTAssertEqual(headers["x-rpc-client_type"], "2")
-        XCTAssertEqual(headers["x-rpc-device_name"], "")
-        XCTAssertEqual(headers["x-rpc-game_biz"], "bbs_cn")
-        XCTAssertEqual(headers["x-rpc-sdk_version"], "2.16.0")
-        XCTAssertEqual(headers["Accept"], "application/json")
-        XCTAssertEqual(headers["User-Agent"], HoYoConstants.userAgent)
+        let request = try XCTUnwrap(captured)
+        let body = String(decoding: try XCTUnwrap(sentBody), as: UTF8.self)
+        XCTAssertEqual(request.url?.absoluteString, "https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange")
+        XCTAssertEqual(request.httpMethod, "POST")
+        XCTAssertEqual(body, #"{"dst_token_type":4,"mid":"mid-value","src_token":{"token":"stoken\u003d\u003c\u0026\u003e\u0027/","token_type":1}}"#)
+        XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-rpc-app_id"), "bll8iq97cem8")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-rpc-app_version"), "2.119.0")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-rpc-sdk_version"), "2.44.0")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "x-rpc-account_version"), "2.44.0")
+        let ds = try XCTUnwrap(request.value(forHTTPHeaderField: "DS")).split(separator: ",")
+        guard ds.count == 3 else { return XCTFail("Malformed DS") }
+        let signed = "salt=\(HoYoSalt.prod)&t=\(ds[0])&r=\(ds[1])&b=\(body)&q="
+        XCTAssertEqual(String(ds[2]), Insecure.MD5.hash(data: Data(signed.utf8)).map { String(format: "%02x", $0) }.joined())
+        XCTAssertEqual(result.cookieToken, "cookie-token")
+        XCTAssertEqual(result.cookieTokenIsV2, true)
     }
 
     func testRefreshCookieTokenRejectsEmptyValue() async throws {
         CapturingURLProtocol.requestHandler = { request in
-            let body = #"{"retcode":0,"message":"OK","data":{"uid":"10001","cookie_token":"   "}}"#
+            let body = #"{"retcode":0,"message":"OK","data":{"token":{"token":"   "}}}"#
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
         }
         let client = MiHoYoPassportClient(httpClient: HoYoHTTPClient(session: Self.capturingSession()))
@@ -76,7 +86,7 @@ final class MiHoYoPassportClientTests: XCTestCase {
 
     func testRefreshCookieTokenRejectsMismatchedUID() async throws {
         CapturingURLProtocol.requestHandler = { request in
-            let body = #"{"retcode":0,"message":"OK","data":{"uid":"20002","cookie_token":"new-cookie"}}"#
+            let body = #"{"retcode":0,"message":"OK","data":{"user_info":{"uid":"20002"},"token":{"token":"new-cookie","token_type":4}}}"#
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
         }
         let client = MiHoYoPassportClient(httpClient: HoYoHTTPClient(session: Self.capturingSession()))
@@ -93,13 +103,14 @@ final class MiHoYoPassportClientTests: XCTestCase {
         }
     }
 
-    func testRefreshLTokenUsesBbsRpcHeaders() async throws {
+    func testRefreshLTokenRequestsTypeTwo() async throws {
         let capturedRequest = expectation(description: "Captured refresh ltoken request")
-        var headers: [String: String] = [:]
+        var tokenType: Int?
         CapturingURLProtocol.requestHandler = { request in
-            headers = request.allHTTPHeaderFields ?? [:]
+            let fields = try JSONSerialization.jsonObject(with: request.capturedBodyData ?? Data()) as? [String: Any]
+            tokenType = fields?["dst_token_type"] as? Int
             capturedRequest.fulfill()
-            let body = #"{"retcode":0,"message":"OK","data":{"ltoken":"ltoken-value"}}"#
+            let body = #"{"retcode":0,"message":"OK","data":{"token":{"token_type":2,"token":"ltoken-value"}}}"#
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
         }
 
@@ -110,10 +121,8 @@ final class MiHoYoPassportClientTests: XCTestCase {
         await fulfillment(of: [capturedRequest], timeout: 1)
 
         XCTAssertEqual(secrets.ltoken, "ltoken-value")
-        XCTAssertEqual(headers["x-rpc-app_id"], "bll8iq97cem8")
-        XCTAssertEqual(headers["x-rpc-client_type"], "2")
-        XCTAssertEqual(headers["Accept"], "application/json")
-        XCTAssertEqual(headers["User-Agent"], HoYoConstants.userAgent)
+        XCTAssertEqual(secrets.ltokenIsV2, true)
+        XCTAssertEqual(tokenType, 2)
     }
 
     func testRefreshLTokenPreservesAPIRetcode() async throws {
@@ -136,7 +145,7 @@ final class MiHoYoPassportClientTests: XCTestCase {
 
     func testRefreshLTokenRejectsEmptyValue() async throws {
         CapturingURLProtocol.requestHandler = { request in
-            let body = #"{"retcode":0,"message":"OK","data":{"ltoken":"\n\t"}}"#
+            let body = #"{"retcode":0,"message":"OK","data":{"token":{"token":"\n\t"}}}"#
             return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(body.utf8))
         }
         let client = MiHoYoPassportClient(httpClient: HoYoHTTPClient(session: Self.capturingSession()))
@@ -240,6 +249,24 @@ final class MiHoYoPassportClientTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [CapturingURLProtocol.self]
         return URLSession(configuration: configuration)
+    }
+}
+
+extension URLRequest {
+    var capturedBodyData: Data? {
+        if let httpBody { return httpBody }
+        guard let stream = httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var result = Data()
+        var buffer = [UInt8](repeating: 0, count: 1024)
+        while stream.hasBytesAvailable {
+            let count = stream.read(&buffer, maxLength: buffer.count)
+            if count < 0 { return nil }
+            if count == 0 { break }
+            result.append(buffer, count: count)
+        }
+        return result
     }
 }
 
