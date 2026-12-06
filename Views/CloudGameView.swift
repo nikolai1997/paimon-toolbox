@@ -21,8 +21,8 @@ struct CloudGameView: View {
                 ContentUnavailableView {
                     Label("云·原神已在浮窗中打开", systemImage: "pip")
                 } actions: {
-                    Button("显示浮窗", systemImage: "pip.enter", action: floatingWindow.show)
-                    Button("返回主窗口", systemImage: "pip.exit", action: floatingWindow.returnToMainWindow)
+                    Button("显示浮窗", systemImage: "pip.enter") { floatingWindow.show() }
+                    Button("返回主窗口", systemImage: "pip.exit") { floatingWindow.returnToMainWindow() }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -51,7 +51,7 @@ struct CloudGameView: View {
             }
             Spacer(minLength: 0)
             if isFloatingWindow {
-                Button(action: floatingWindow.toggleFullScreen) {
+                Button { floatingWindow.toggleFullScreen() } label: {
                     Label("全屏", systemImage: "arrow.up.left.and.arrow.down.right")
                         .labelStyle(.iconOnly)
                 }
@@ -62,7 +62,7 @@ struct CloudGameView: View {
                 .toggleStyle(.button)
                 .help(floatingWindow.isPinned ? "取消置顶" : "置顶云·原神")
                 .accessibilityLabel("云·原神置顶")
-                Button(action: floatingWindow.returnToMainWindow) {
+                Button { floatingWindow.returnToMainWindow() } label: {
                     Label("返回主窗口", systemImage: "pip.exit")
                         .labelStyle(.iconOnly)
                 }
@@ -109,7 +109,7 @@ struct CloudGameView: View {
                         browser.close()
                         open()
                     }
-                    Button("在浏览器中打开", action: CloudGameBrowser.openInBrowser)
+                    Button("在浏览器中打开") { CloudGameBrowser.openInBrowser() }
                 }
             } else if browser.isLoading {
                 ProgressView("正在加载云·原神…")

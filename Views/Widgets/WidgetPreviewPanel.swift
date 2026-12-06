@@ -48,7 +48,7 @@ struct WidgetPreviewPanel: View {
             }
         }
         .confirmationDialog("删除「\(name)」？", isPresented: $confirmingDeletion, titleVisibility: .visible) {
-            Button("删除方案", role: .destructive, action: deleteSelectedPreset)
+            Button("删除方案", role: .destructive) { deleteSelectedPreset() }
         } message: {
             Text("使用这个方案的桌面小组件将恢复为该尺寸的默认内容。")
         }
@@ -62,7 +62,7 @@ struct WidgetPreviewPanel: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 9) {
-            Picker("方案", selection: Binding(get: { selectedPreset }, set: select)) {
+            Picker("方案", selection: Binding(get: { selectedPreset }, set: { select($0) })) {
                 Text("新方案").tag(nil as UUID?)
                 ForEach(presets.filter { $0.size == size }) { preset in
                     Text(preset.name).tag(Optional(preset.id))
@@ -100,7 +100,7 @@ struct WidgetPreviewPanel: View {
                                   name: \.title, minimum: 1)
             }
             HStack {
-                Button("保存方案", action: save)
+                Button("保存方案") { save() }
                     .disabled(!storageAvailable || trimmedName.isEmpty)
                 if selectedPreset != nil {
                     Button(role: .destructive) {
