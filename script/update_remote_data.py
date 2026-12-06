@@ -756,7 +756,7 @@ def convert_genshin_db_weapons(weapon_dir: Path, image_index: dict[str, Any]) ->
             "stat": weapon.get("mainStatText") or "基础攻击力",
             "materials": collect_cost_names(weapon.get("costs")),
         }
-        ascension_stages = convert_weapon_ascension_stages(weapon.get("costs"))
+        ascension_stages = convert_weapon_ascension_stages(weapon.get("costs"), item["rarity"])
         if ascension_stages:
             item["ascensionStages"] = ascension_stages
         image_payload = image_index.get(path.stem) if isinstance(image_index, dict) else None
@@ -766,10 +766,10 @@ def convert_genshin_db_weapons(weapon_dir: Path, image_index: dict[str, Any]) ->
     return sorted(weapons, key=lambda item: (item["rarity"], item["id"]), reverse=True)
 
 
-def convert_weapon_ascension_stages(costs: Any) -> list[dict[str, Any]]:
+def convert_weapon_ascension_stages(costs: Any, rarity: int) -> list[dict[str, Any]]:
     if not isinstance(costs, dict):
         return []
-    breakpoints = [20, 40, 50, 60, 70, 80]
+    breakpoints = [20, 40, 50, 60] if rarity in (1, 2) else [20, 40, 50, 60, 70, 80]
     stages: list[dict[str, Any]] = []
     for index, breakpoint in enumerate(breakpoints, start=1):
         entries = costs.get(f"ascend{index}")
@@ -781,9 +781,15 @@ def convert_weapon_ascension_stages(costs: Any) -> list[dict[str, Any]]:
                 return []
             name = entry.get("name")
             count = entry.get("count")
-            if not isinstance(name, str) or not name or not isinstance(count, int) or count <= 0:
+            if not isinstance(name, str) or not name.strip() or type(count) is not int or count < 0:
                 return []
+            if count == 0:
+                if name != "摩拉":
+                    return []
+                continue
             converted_costs.append({"materialName": name, "count": count})
+        if not converted_costs:
+            return []
         stages.append({"breakpoint": breakpoint, "costs": converted_costs})
     return stages
 

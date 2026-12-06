@@ -1,5 +1,9 @@
 import json
+import os
 import re
+import subprocess
+import tempfile
+import textwrap
 import unittest
 from pathlib import Path
 
@@ -8,6 +12,46 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ReleaseReadinessTests(unittest.TestCase):
+    def test_scheduled_pages_update_recovers_when_published_manifest_is_stale(self):
+        workflow = (ROOT / "script/workflows/update-data.yml").read_text(encoding="utf-8")
+        step = workflow.split("        id: changes\n", 1)[1].split("\n      - name:", 1)[0]
+        command = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        fixtures = """
+        git() { return 0; }
+        curl() {
+            while [ "$#" -gt 0 ]; do
+                if [ "$1" = "--output" ]; then
+                    [ "$FETCH_FAILS" = 0 ] || return 22
+                    printf '%s' "$PUBLISHED_FIXTURE" > "$2"
+                    return 0
+                fi
+                shift
+            done
+            return 2
+        }
+        """
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            public = directory / "data/public"
+            public.mkdir(parents=True)
+            (public / "manifest.json").write_text('{"version":"current"}', encoding="utf-8")
+            for event, published, fails, expected in (
+                ("schedule", '{"version":"old"}', False, "true"),
+                ("schedule", '{"version":"current"}', False, "false"),
+                ("schedule", "", True, "true"),
+                ("workflow_dispatch", '{"version":"current"}', False, "true"),
+            ):
+                with self.subTest(event=event, manifest=published, fetch_fails=fails):
+                    output = directory / "step-output"
+                    output.unlink(missing_ok=True)
+                    subprocess.run(["bash", "-e", "-c", textwrap.dedent(fixtures) + command],
+                        cwd=directory, check=True, env={**os.environ, "GITHUB_EVENT_NAME": event,
+                            "GITHUB_OUTPUT": str(output), "FETCH_FAILS": str(int(fails)),
+                            "PUBLISHED_FIXTURE": published})
+                    self.assertEqual(output.read_text(encoding="utf-8").splitlines(), [
+                        f"public_changed={expected}", "generated_changed=false"
+                    ])
+
     def test_version_has_one_release_source(self):
         version_path = ROOT / "VERSION"
         self.assertTrue(version_path.is_file())
@@ -80,6 +124,24 @@ class ReleaseReadinessTests(unittest.TestCase):
         bundled = (ROOT / "Resources/metadata.sample.json").read_bytes()
         public = (ROOT / "data/public/metadata.json").read_bytes()
         self.assertEqual(bundled, public)
+
+    def test_bundled_weapon_breakdowns_reference_material_catalog(self):
+        metadata = json.loads((ROOT / "data/public/metadata.json").read_text(encoding="utf-8"))
+        material_names = {material["name"] for material in metadata["materials"]}
+        missing = []
+        for weapon in metadata["weapons"]:
+            stages = weapon.get("ascensionStages")
+            if not stages:
+                missing.append(weapon["id"])
+                continue
+            expected = [20, 40, 50, 60] if weapon["rarity"] in (1, 2) else [20, 40, 50, 60, 70, 80]
+            self.assertEqual([stage["breakpoint"] for stage in stages], expected, weapon["name"])
+            costs = [cost for stage in stages for cost in stage["costs"]]
+            names = {cost["materialName"] for cost in costs}
+            self.assertTrue(names <= material_names, weapon["name"])
+            self.assertEqual(names - {"摩拉"}, set(weapon["materials"]), weapon["name"])
+            self.assertTrue(all(cost["count"] > 0 for cost in costs), weapon["name"])
+        self.assertEqual(missing, [11521])
 
     def test_github_ci_runs_release_checks(self):
         workflow_path = ROOT / ".github/workflows/ci.yml"

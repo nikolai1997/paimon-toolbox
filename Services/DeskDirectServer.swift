@@ -60,8 +60,8 @@ enum DeskHTTPRequestParser {
             contentLength = 0
         }
         let bodyStart = headerRange.upperBound
+        guard contentLength <= maximumRequestSize - bodyStart else { throw DeskHTTPRequestParseError.tooLarge }
         let expectedLength = bodyStart + contentLength
-        guard expectedLength <= maximumRequestSize else { throw DeskHTTPRequestParseError.tooLarge }
         guard data.count >= expectedLength else { throw DeskHTTPRequestParseError.incomplete }
         guard data.count == expectedLength else { throw DeskHTTPRequestParseError.invalid }
         return DeskHTTPRequest(

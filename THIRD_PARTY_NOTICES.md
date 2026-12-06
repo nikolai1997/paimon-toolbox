@@ -63,3 +63,5 @@ Sparkle 2.10.1 provides the macOS software update installer. Its license and bun
 ## Game Content
 
 本项目是非官方工具。HoYoverse / 米哈游的游戏名称、角色、图标、公告及其他游戏内容的权利归其各自权利方所有。
+
+[Yatta 的公开图标资源](https://gi.yatta.moe/)用于补齐部分材料的原版游戏图标，文件保存在 Resources/MaterialArtwork。

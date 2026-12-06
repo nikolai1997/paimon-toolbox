@@ -43,10 +43,16 @@ struct LocalGachaLogService: GachaLogServicing {
             }
         }
 
-        if let mirrored = try await loadMirroredRecords(), !mirrored.isEmpty {
-            merged = GachaLogDocument.mergedRecords(existing: merged, imported: mirrored)
-            didReadAnyRecordsFile = true
-            didReadMigratableFile = true
+        do {
+            if let mirrored = try await loadMirroredRecords(), !mirrored.isEmpty {
+                merged = GachaLogDocument.mergedRecords(existing: merged, imported: mirrored)
+                didReadAnyRecordsFile = true
+                didReadMigratableFile = true
+            }
+        } catch {
+            if firstDecodeError == nil { firstDecodeError = error }
+            // A damaged fallback must not hide a readable primary file.
+            if didReadAnyRecordsFile { didReadMigratableFile = true }
         }
 
         if didReadAnyRecordsFile {

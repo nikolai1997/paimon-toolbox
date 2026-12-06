@@ -143,6 +143,53 @@
   {
     "cultivation": {
       "ascensionGemNames": [
+        "最胜紫晶碎屑",
+        "最胜紫晶断片",
+        "最胜紫晶块",
+        "最胜紫晶"
+      ],
+      "bossMaterialName": "破碎的稳定锚",
+      "commonMaterialNames": [
+        "嵌合种",
+        "并生嵌合胞",
+        "源生嵌合体"
+      ],
+      "localSpecialtyName": "析晶褶伞",
+      "talentBookNames": [
+        "「慈爱」的教导",
+        "「慈爱」的指引",
+        "「慈爱」的哲学"
+      ],
+      "weeklyBossMaterialName": "贤医的假面"
+    },
+    "element": "雷",
+    "iconURL": "https://enka.network/ui/UI_AvatarIcon_Mitya.png",
+    "id": 10000136,
+    "materials": [
+      "最胜紫晶碎屑",
+      "析晶褶伞",
+      "嵌合种",
+      "最胜紫晶断片",
+      "破碎的稳定锚",
+      "并生嵌合胞",
+      "最胜紫晶块",
+      "源生嵌合体",
+      "最胜紫晶",
+      "「慈爱」的哲学",
+      "贤医的假面",
+      "智识之冕",
+      "「慈爱」的教导",
+      "「慈爱」的指引"
+    ],
+    "name": "米提亚",
+    "portraitURL": "https://enka.network/ui/UI_AvatarIcon_Side_Mitya.png",
+    "rarity": 5,
+    "region": "至冬",
+    "weaponType": "法器"
+  },
+  {
+    "cultivation": {
+      "ascensionGemNames": [
         "哀叙冰玉碎屑",
         "哀叙冰玉断片",
         "哀叙冰玉块",
@@ -3384,6 +3431,53 @@
     "rarity": 4,
     "region": "至冬",
     "weaponType": "长柄武器"
+  },
+  {
+    "cultivation": {
+      "ascensionGemNames": [
+        "最胜紫晶碎屑",
+        "最胜紫晶断片",
+        "最胜紫晶块",
+        "最胜紫晶"
+      ],
+      "bossMaterialName": "游空之物的断尾",
+      "commonMaterialNames": [
+        "幻造萤屑",
+        "幻造裂晶",
+        "幻造晶鳞石"
+      ],
+      "localSpecialtyName": "妖精绿艾",
+      "talentBookNames": [
+        "「荣光」的教导",
+        "「荣光」的指引",
+        "「荣光」的哲学"
+      ],
+      "weeklyBossMaterialName": "赝作的树脂"
+    },
+    "element": "雷",
+    "iconURL": "https://enka.network/ui/UI_AvatarIcon_Valeriy.png",
+    "id": 10000137,
+    "materials": [
+      "最胜紫晶碎屑",
+      "妖精绿艾",
+      "幻造萤屑",
+      "最胜紫晶断片",
+      "游空之物的断尾",
+      "幻造裂晶",
+      "最胜紫晶块",
+      "幻造晶鳞石",
+      "最胜紫晶",
+      "「荣光」的哲学",
+      "赝作的树脂",
+      "智识之冕",
+      "「荣光」的教导",
+      "「荣光」的指引"
+    ],
+    "name": "瓦列里",
+    "portraitURL": "https://enka.network/ui/UI_AvatarIcon_Side_Valeriy.png",
+    "rarity": 4,
+    "region": "至冬",
+    "weaponType": "单手剑"
   },
   {
     "cultivation": {

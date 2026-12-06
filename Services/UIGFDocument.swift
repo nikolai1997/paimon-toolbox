@@ -9,7 +9,8 @@ enum GachaLogDocument {
         }
 
         let decoder = JSONDecoder()
-        if let document = try? decoder.decode(UIGFV4Document.self, from: data), document.hk4e != nil {
+        if try decoder.decode(UIGFFormatProbe.self, from: data).hasHK4E {
+            let document = try decoder.decode(UIGFV4Document.self, from: data)
             return GachaRecord.sortedNewestFirst(
                 document.hk4e?.flatMap { account in
                     account.list.compactMap { item in
@@ -63,12 +64,27 @@ enum GachaLogDocument {
     }
 
     static func mergedRecords(existing: [GachaRecord], imported: [GachaRecord]) -> [GachaRecord] {
-        var byID = Dictionary(uniqueKeysWithValues: existing.map { ($0.dedupeKey, $0) })
+        var byID = Dictionary(existing.map { ($0.dedupeKey, $0) }, uniquingKeysWith: { first, _ in first })
         for record in imported {
             byID[record.dedupeKey] = record
         }
         return GachaRecord.sortedNewestFirst(Array(byID.values))
     }
+}
+
+private struct UIGFFormatProbe: Decodable {
+    private enum CodingKeys: String, CodingKey { case hk4e }
+    let hasHK4E: Bool
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        hasHK4E = try container.contains(.hk4e) && !container.decodeNil(forKey: .hk4e)
+    }
+}
+
+private struct InvalidUIGFTimeZone: LocalizedError {
+    let offset: Int
+    var errorDescription: String? { "UIGF 文件的时区偏移无效：\(offset)" }
 }
 
 private struct UIGFV4Document: Codable {
@@ -138,6 +154,7 @@ private struct UIGFV4Account: Codable {
             uid = String(try container.decode(Int.self, forKey: .uid))
         }
         timezone = try container.decode(Int.self, forKey: .timezone)
+        guard TimeZone.uigf(hours: timezone) != nil else { throw InvalidUIGFTimeZone(offset: timezone) }
         lang = try container.decodeIfPresent(String.self, forKey: .lang)
         list = try container.decode([UIGFV4Item].self, forKey: .list)
     }
@@ -256,12 +273,19 @@ private struct LegacyUIGFItem: Codable {
     }
 }
 
+private extension TimeZone {
+    static func uigf(hours: Int) -> TimeZone? {
+        let (seconds, overflow) = hours.multipliedReportingOverflow(by: 3600)
+        return overflow ? nil : TimeZone(secondsFromGMT: seconds)
+    }
+}
+
 private extension DateFormatter {
     static func uigf(timeZoneHours: Int) -> DateFormatter {
         let formatter = DateFormatter()
         formatter.calendar = Calendar(identifier: .gregorian)
         formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.timeZone = TimeZone(secondsFromGMT: timeZoneHours * 3600)
+        formatter.timeZone = TimeZone.uigf(hours: timeZoneHours)
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
         return formatter
     }

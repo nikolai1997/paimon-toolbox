@@ -24,6 +24,8 @@ concurrency:
 jobs:
   update:
     runs-on: ubuntu-latest
+    outputs:
+      public_changed: ${{ steps.changes.outputs.public_changed }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -45,12 +47,22 @@ jobs:
 
       - name: Check generated changes
         id: changes
+        env:
+          PUBLISHED_MANIFEST_URL: ${{ vars.PUBLIC_DATA_PAGES_MANIFEST_URL }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = "push" ] || ! git diff --quiet -- data/public; then
-            echo "public_changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "public_changed=false" >> "$GITHUB_OUTPUT"
+          public_changed=true
+          if [ "$GITHUB_EVENT_NAME" = "schedule" ] && git diff --quiet -- data/public; then
+            published_manifest="$(mktemp)"
+            trap 'rm -f "$published_manifest"' EXIT
+            manifest_url="${PUBLISHED_MANIFEST_URL:-https://nikolai1997.github.io/paimon-toolbox-data/manifest.json}"
+            # An earlier run may have committed the data without deploying it.
+            if curl --fail --silent --show-error --location --max-time 15 --retry 1 \
+              --header 'Cache-Control: no-cache' --output "$published_manifest" "$manifest_url" \
+              && cmp -s data/public/manifest.json "$published_manifest"; then
+              public_changed=false
+            fi
           fi
+          echo "public_changed=$public_changed" >> "$GITHUB_OUTPUT"
 
           if git diff --quiet -- data/public data/releases data/manual/official-announcements.raw.json; then
             echo "generated_changed=false" >> "$GITHUB_OUTPUT"
@@ -123,7 +135,39 @@ jobs:
         with:
           path: data/public
 
+  deploy:
+    needs: update
+    if: needs.update.outputs.public_changed == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy_first.outputs.page_url || steps.deploy_second.outputs.page_url || steps.deploy_final.outputs.page_url }}
+    steps:
       - name: Deploy Pages
-        if: steps.changes.outputs.public_changed == 'true'
+        id: deploy_first
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Wait before retry
+        if: steps.deploy_first.outcome == 'failure'
+        run: sleep 15
+
+      - name: Retry Pages deployment
+        id: deploy_second
+        if: steps.deploy_first.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Wait before final retry
+        if: steps.deploy_second.outcome == 'failure'
+        run: sleep 30
+
+      - name: Final Pages deployment attempt
+        id: deploy_final
+        if: steps.deploy_second.outcome == 'failure'
         uses: actions/deploy-pages@v4
 

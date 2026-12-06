@@ -49,7 +49,7 @@ final class PlannerViewLayoutTests: XCTestCase {
             .appendingPathComponent("Views/PlannerView.swift")
         let source = try String(contentsOf: sourceURL, encoding: .utf8)
 
-        XCTAssertTrue(source.contains("private func materialArtworkURL(for materialName: String) -> URL?"))
+        XCTAssertTrue(source.contains("let url = material.artworkURL"))
         XCTAssertTrue(source.contains("materialArtwork(name: requirement.materialName"))
         XCTAssertTrue(source.contains("materialArtwork(name: estimate.bossMaterialName"))
         XCTAssertTrue(source.contains("name: item.materialName"))
@@ -94,8 +94,38 @@ final class PlannerViewLayoutTests: XCTestCase {
             .appendingPathComponent("Stores/AppStore.swift")
         let source = try String(contentsOf: sourceURL, encoding: .utf8)
 
-        XCTAssertTrue(source.contains("CultivationCalculator.weaponRequirements"))
+        XCTAssertTrue(source.contains("CultivationCalculator.weaponUpgradeRequirements"))
         XCTAssertTrue(source.contains("当前资料缺少完整武器突破数量"))
         XCTAssertFalse(source.contains("suggestedRequired: [5, 23, 27]"))
+    }
+
+    func testFarmingSummaryKeepsNativeControlsOutOfResultRows() throws {
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Views/CultivationBatchView.swift")
+        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+        let results = try XCTUnwrap(source.range(of: "switch farmingLayout {"))
+        let summaryDefinition = try XCTUnwrap(source.range(of: "private func farmingSummary("))
+        XCTAssertTrue(source[..<results.lowerBound].contains("farmingSummary(estimate,"))
+        XCTAssertFalse(source[results.lowerBound..<summaryDefinition.lowerBound].contains("farmingSummary("))
+        XCTAssertFalse(source.contains("expandedManualTargetID"))
+    }
+
+    func testFarmingArrangementIncludesMaterialInventoryAndOtherSources() throws {
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Views/CultivationBatchView.swift")
+        let source = try String(contentsOf: sourceURL, encoding: .utf8)
+        XCTAssertFalse(source.contains("case materials ="))
+        XCTAssertTrue(source.contains("acquisitionSource(item)"))
+        XCTAssertTrue(source.contains("其他获取方式"))
+        XCTAssertTrue(source.contains("materialDetails(entry, batch: batch)"))
+        XCTAssertTrue(source.contains("setOwned(batch.id, row.name, $0)"))
+        XCTAssertFalse(source.contains("manualMaterialsDetails"))
+        XCTAssertFalse(source.contains("待获取材料（未计入估算）"))
     }
 }

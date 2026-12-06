@@ -20,9 +20,9 @@ final class WidgetExtensionSourceTests: XCTestCase {
         let source = try String(contentsOf: sourceURL, encoding: .utf8)
 
         XCTAssertTrue(source.contains("WidgetKit"))
-        XCTAssertTrue(source.contains("SmallSignInWidgetView"))
-        XCTAssertTrue(source.contains("MediumGachaWidgetView"))
-        XCTAssertTrue(source.contains("LargeToolboxWidgetView"))
+        XCTAssertTrue(source.contains("ToolboxWidgetContent"))
+        XCTAssertTrue(source.contains("AppIntentConfiguration(kind: kind"))
+        XCTAssertTrue(source.contains("[.systemSmall, .systemMedium, .systemLarge]"))
         XCTAssertTrue(source.contains(".containerBackground(for: .widget)"))
         XCTAssertTrue(source.contains("LocalWidgetSnapshotStore"))
         XCTAssertFalse(source.contains("LocalAccountSessionService"))
@@ -34,37 +34,16 @@ final class WidgetExtensionSourceTests: XCTestCase {
     func testWidgetPlaceholderUsesDedicatedSafePlaceholder() throws {
         let source = try source("Widgets/PaimonToolboxWidgets.swift")
 
-        XCTAssertTrue(
-            source.contains("""
-            func placeholder(in context: Context) -> ToolboxWidgetEntry {
-                    ToolboxWidgetEntry(date: Date(), snapshot: .empty, isSystemPlaceholder: true)
-                }
-            """)
-        )
-        XCTAssertTrue(source.contains("isSystemPlaceholder: false"))
-        XCTAssertTrue(source.contains("entry.isSystemPlaceholder"))
+        let start = try XCTUnwrap(source.range(of: "func placeholder(in context: Context)"))
+        let end = try XCTUnwrap(source.range(of: "func snapshot(for configuration:"))
+        let placeholder = source[start.lowerBound..<end.lowerBound]
+        XCTAssertTrue(placeholder.contains("snapshot: .empty"))
+        XCTAssertTrue(placeholder.contains(".standard(for: context.family.toolboxSize)"))
+        XCTAssertFalse(placeholder.contains("snapshotStore"))
     }
 
     func testWidgetExtensionSharedSourcesIncludeGlassStyleAndPureSnapshotDTO() throws {
-        let sharedSources = [
-            "Models/WidgetSnapshot.swift",
-            "Services/WidgetSnapshotStore.swift",
-            "Support/AppPaths.swift",
-            "Support/WidgetTimelineReloader.swift",
-            "Views/Widgets/ToolboxWidgetViews.swift",
-            "Widgets/PaimonToolboxWidgets.swift"
-        ]
-
-        XCTAssertTrue(sharedSources.contains("Views/Widgets/ToolboxWidgetViews.swift"))
-        XCTAssertFalse(sharedSources.contains("Views/Widgets/WidgetGlassStyle.swift"))
-        XCTAssertFalse(sharedSources.contains("Models/WidgetSnapshotMapping.swift"))
-
-        let widgetViewsSource = try source("Views/Widgets/ToolboxWidgetViews.swift")
         let widgetSource = try source("Widgets/PaimonToolboxWidgets.swift")
-
-        XCTAssertFalse(widgetViewsSource.contains(".widgetGlass"))
-        XCTAssertTrue(widgetViewsSource.contains("#if DEBUG && !WIDGET_EXTENSION_BUNDLE_BUILD"))
-        XCTAssertTrue(widgetViewsSource.contains("#Preview(\"Small Widget\")"))
         XCTAssertTrue(widgetSource.contains(".containerBackground(for: .widget)"))
         XCTAssertTrue(widgetSource.contains("PaimonToolboxWidgetConfiguration.kind"))
 
@@ -101,11 +80,34 @@ final class WidgetExtensionSourceTests: XCTestCase {
         XCTAssertTrue(projectGenerator.contains("Embed App Extensions"))
         XCTAssertTrue(projectGenerator.contains("com.nikolai.paimon-toolbox.widgets"))
         XCTAssertTrue(projectGenerator.contains("Entitlements/PaimonToolboxWidgetsExtension.entitlements"))
+        for file in ["Models/WidgetLayout.swift", "Services/WidgetPresetStore.swift", "Support/ToolboxWidgetIntent.swift"] {
+            XCTAssertTrue(projectGenerator.contains(file))
+        }
         XCTAssertTrue(appEntitlements.contains("group.com.nikolai.paimon-toolbox"))
         XCTAssertFalse(appEntitlements.contains("com.apple.security.app-sandbox"))
         XCTAssertFalse(appEntitlements.contains("com.apple.security.network.client"))
         XCTAssertTrue(widgetEntitlements.contains("com.apple.security.app-sandbox"))
         XCTAssertTrue(widgetEntitlements.contains("group.com.nikolai.paimon-toolbox"))
+    }
+
+    func testPresetIntentIsSharedByTheHostAppAndWidgetExtension() throws {
+        let projectGenerator = try source("script/generate_xcode_project.py")
+        let manifest = try source("Package.swift")
+        let intent = try source("Support/ToolboxWidgetIntent.swift")
+
+        XCTAssertTrue(projectGenerator.contains("APP_SOURCES = swift_files([\"App\", \"Models\", \"Services\", \"Stores\", \"Support\", \"Views\"])"))
+        XCTAssertTrue(projectGenerator.contains("\"Support/ToolboxWidgetIntent.swift\""))
+        XCTAssertTrue(manifest.contains("\"Support\""))
+        XCTAssertTrue(intent.contains("struct WidgetPresetOptions: DynamicOptionsProvider"))
+        XCTAssertTrue(intent.contains("struct WidgetPresetChoice: AppEntity"))
+        XCTAssertTrue(intent.contains("var source: WidgetLayoutSource"))
+        let summary = try XCTUnwrap(intent.components(separatedBy: "static var parameterSummary:").last)
+        let configuration = try XCTUnwrap(summary.components(separatedBy: "func layout(").first)
+        for size in ["small", "medium", "large"] {
+            XCTAssertTrue(intent.contains("var \(size)PresetID: String?"))
+            XCTAssertTrue(intent.contains("var \(size)Preset: WidgetPresetChoice?"))
+            XCTAssertFalse(configuration.contains(".$\(size)Preset }"))
+        }
     }
 
     func testBuildScriptsDoNotDeepSignAppWithAppEntitlements() throws {
@@ -122,11 +124,13 @@ final class WidgetExtensionSourceTests: XCTestCase {
         let script = try source("script/build_widget_extension_bundle.sh")
 
         XCTAssertTrue(script.contains("tr '[:upper:]' '[:lower:]'"))
-        XCTAssertTrue(script.contains("SWIFT_OPTIMIZATION="))
+        XCTAssertTrue(script.contains("generate_xcode_project.py"))
         XCTAssertTrue(script.contains("cd \"$ROOT_DIR\""))
-        XCTAssertTrue(script.contains("-D WIDGET_EXTENSION_BUNDLE_BUILD"))
+        XCTAssertTrue(script.contains("xcodebuild -project PaimonToolbox.xcodeproj -target \"$EXTENSION_NAME\""))
+        XCTAssertTrue(script.contains("-configuration \"$CONFIGURATION\""))
+        XCTAssertTrue(script.contains("test -s \"$BUILT_BUNDLE/Contents/Resources/Metadata.appintents/extract.actionsdata\""))
         XCTAssertFalse(script.contains("${CONFIGURATION_INPUT,,}"))
-        XCTAssertFalse(script.contains("\"$CONFIGURATION\" \\\n    -Onone \\"))
+        XCTAssertFalse(script.contains("xcrun swiftc"))
     }
 
     func testLegacyWidgetExtensionScriptDelegatesToPortableBundleBuilder() throws {

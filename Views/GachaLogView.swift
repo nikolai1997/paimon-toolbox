@@ -95,12 +95,19 @@ private struct GachaLogHeader: View {
                     } label: {
                         Label("从账号更新", systemImage: "arrow.triangle.2.circlepath")
                     }
-                    .disabled(!store.accountStatus.isSignedIn || store.isAccountBusy)
+                    .disabled(!store.accountStatus.isSignedIn || store.isAccountBusy || !store.canWriteGachaRecords)
 
                     Button {
                         importRecords()
                     } label: {
                         Label("导入", systemImage: "square.and.arrow.down")
+                    }
+                    .disabled(!store.canWriteGachaRecords)
+
+                    if store.gachaReadError != nil {
+                        Button("重新读取", systemImage: "arrow.clockwise") {
+                            Task { await store.reloadLocalGachaRecords() }
+                        }
                     }
 
                     Button {
@@ -118,7 +125,7 @@ private struct GachaLogHeader: View {
                     .foregroundStyle(.green)
             }
 
-            if let error = store.errorMessage {
+            if let error = store.gachaReadError ?? store.errorMessage {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red)
             }

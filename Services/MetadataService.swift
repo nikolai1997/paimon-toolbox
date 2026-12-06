@@ -37,7 +37,8 @@ struct BundledMetadataService: MetadataServicing {
         var cacheURL = DataGenerationStore.activeURL(for: legacyCacheURL)
         while FileManager.default.fileExists(atPath: cacheURL.path) {
             do {
-                return try await decodeMetadataFile(at: cacheURL)
+                let cached = try await decodeMetadataFile(at: cacheURL)
+                return await supplementWeaponStages(in: cached)
             } catch {
                 if try DataGenerationStore.quarantineActiveGeneration(for: legacyCacheURL) {
                     cacheURL = DataGenerationStore.activeURL(for: legacyCacheURL)
@@ -53,7 +54,7 @@ struct BundledMetadataService: MetadataServicing {
                 continue
             }
             try migrateMetadataCache(from: fallbackURL, to: legacyCacheURL)
-            return metadata
+            return await supplementWeaponStages(in: metadata)
         }
 
         guard let url = Bundle.module.url(forResource: "metadata.sample", withExtension: "json") else {
@@ -66,7 +67,7 @@ struct BundledMetadataService: MetadataServicing {
         let data = try await downloadData(from: url)
         let metadata = try await decodeMetadataData(data)
         try await refreshPublicDataFiles(relativeTo: url, metadataData: data)
-        return metadata
+        return await supplementWeaponStages(in: metadata)
     }
 
     func importMetadataPackage(from url: URL) async throws -> MetadataBundle {
@@ -98,7 +99,30 @@ struct BundledMetadataService: MetadataServicing {
         let metadataData = try Data(contentsOf: metadataURL)
         let metadata = try await decodeMetadataData(metadataData)
         try commitDataGeneration(metadataData: metadataData, publicSourceDirectory: packageRoot, manifest: manifest)
-        return metadata
+        return await supplementWeaponStages(in: metadata)
+    }
+
+    private func supplementWeaponStages(in metadata: MetadataBundle) async -> MetadataBundle {
+        // Some published catalogs omit cost tables. Enrich the decoded copy, not the hash-checked files.
+        guard metadata.weapons.contains(where: {
+            !CultivationCalculator.hasCompleteWeaponStages($0.ascensionStages, rarity: $0.rarity)
+        }), let resource = Bundle.module.url(forResource: "metadata.sample", withExtension: "json"),
+           let bundled = try? await decodeMetadataFile(at: resource) else { return metadata }
+
+        let knownWeapons = Dictionary(bundled.weapons.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var supplemented = metadata
+        supplemented.weapons = metadata.weapons.map { weapon in
+            guard !CultivationCalculator.hasCompleteWeaponStages(weapon.ascensionStages, rarity: weapon.rarity),
+                  let known = knownWeapons[weapon.id],
+                  weapon.name == known.name, weapon.rarity == known.rarity,
+                  Set(weapon.materials) == Set(known.materials),
+                  CultivationCalculator.hasCompleteWeaponStages(known.ascensionStages, rarity: known.rarity)
+            else { return weapon }
+            var result = weapon
+            result.ascensionStages = known.ascensionStages
+            return result
+        }
+        return supplemented
     }
 
     private func decodeMetadataFile(at url: URL) async throws -> MetadataBundle {
@@ -117,7 +141,25 @@ struct BundledMetadataService: MetadataServicing {
     nonisolated private static func decodeMetadata(from data: Data) throws -> MetadataBundle {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        return try decoder.decode(MetadataBundle.self, from: data)
+        let metadata = try decoder.decode(MetadataBundle.self, from: data)
+        try validateUniqueIDs(metadata.characters, kind: .characters)
+        try validateUniqueIDs(metadata.weapons, kind: .weapons)
+        try validateUniqueIDs(metadata.materials, kind: .materials)
+        if let weapon = metadata.weapons.first(where: {
+            $0.ascensionStages.map { !CultivationCalculator.hasBoundedWeaponCosts($0) } ?? false
+        }) {
+            throw MetadataPackageImportError.invalidWeaponCosts(weapon.id)
+        }
+        return metadata
+    }
+
+    nonisolated private static func validateUniqueIDs<Item: Identifiable>(
+        _ items: [Item], kind: RemoteDataFileKind
+    ) throws where Item.ID == Int {
+        var ids: Set<Int> = []
+        for item in items where !ids.insert(item.id).inserted {
+            throw MetadataPackageImportError.duplicateCatalogID(kind, item.id)
+        }
     }
 
     private func cacheURL() throws -> URL {
@@ -386,6 +428,8 @@ enum MetadataPackageImportError: Error, Equatable, LocalizedError {
     case missingKind(RemoteDataFileKind)
     case duplicateKind(RemoteDataFileKind)
     case duplicatePath(String)
+    case duplicateCatalogID(RemoteDataFileKind, Int)
+    case invalidWeaponCosts(Int)
     case unexpectedPath(kind: RemoteDataFileKind, path: String)
     case invalidHash(String)
 
@@ -413,6 +457,10 @@ enum MetadataPackageImportError: Error, Equatable, LocalizedError {
             "数据包文件类型重复：\(kind.rawValue)"
         case .duplicatePath(let path):
             "数据包文件路径重复：\(path)"
+        case .duplicateCatalogID(let kind, let id):
+            "资料库 \(kind.canonicalPath) 包含重复 ID：\(id)"
+        case .invalidWeaponCosts(let id):
+            "武器突破材料数量无效：\(id)"
         case .unexpectedPath(let kind, let path):
             "数据包文件路径无效：\(kind.rawValue) 应为 \(kind.canonicalPath)，实际为 \(path)"
         case .invalidHash(let path):

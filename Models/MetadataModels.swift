@@ -96,6 +96,8 @@ struct Weapon: Codable, Identifiable, Equatable {
     var iconURL: URL? = nil
     var materials: [String]
     var ascensionStages: [WeaponAscensionStage]? = nil
+
+    var maximumCultivationLevel: Int { (1...2).contains(rarity) ? 70 : 90 }
 }
 
 struct WeaponAscensionStage: Codable, Equatable {

@@ -1,420 +1,316 @@
 import SwiftUI
 import WidgetKit
 
-private struct WidgetSemanticForeground: ViewModifier {
-    var fullColor: Color
-    var fallbackOpacity: Double
-
-    @Environment(\.widgetRenderingMode) private var renderingMode
-
-    func body(content: Content) -> some View {
-        content
-            .foregroundStyle(
-                renderingMode == .fullColor
-                    ? fullColor
-                    : Color.white.opacity(fallbackOpacity)
-            )
-            .widgetAccentable(false)
-    }
-}
-
-private struct WidgetStableForeground: ViewModifier {
-    var fullColor: Color
-    var fallbackOpacity: Double
-
-    @Environment(\.widgetRenderingMode) private var renderingMode
-
-    func body(content: Content) -> some View {
-        content
-            .foregroundStyle(
-                renderingMode == .fullColor
-                    ? fullColor
-                    : Color.white.opacity(fallbackOpacity)
-            )
-            .widgetAccentable(false)
-    }
-}
-
-private struct WidgetFullColorTintBackground: ViewModifier {
-    var tint: Color
-    var cornerRadius: CGFloat
-    var fullColorOpacity: Double
-
-    @Environment(\.widgetRenderingMode) private var renderingMode
-
-    func body(content: Content) -> some View {
-        content
-            .background {
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(renderingMode == .fullColor ? tint.opacity(fullColorOpacity) : Color.black.opacity(0.12))
-            }
-    }
-}
-
-extension View {
-    fileprivate func widgetStablePrimary() -> some View {
-        modifier(WidgetStableForeground(fullColor: .primary, fallbackOpacity: 0.96))
-    }
-
-    fileprivate func widgetStableSecondary(fallbackOpacity: Double = 0.82) -> some View {
-        modifier(WidgetStableForeground(fullColor: .secondary, fallbackOpacity: fallbackOpacity))
-    }
-
-    fileprivate func widgetNativePrimary() -> some View {
-        foregroundStyle(.primary)
-    }
-
-    fileprivate func widgetNativeSecondary() -> some View {
-        foregroundStyle(.secondary)
-    }
-
-    fileprivate func widgetSemanticForeground(_ fullColor: Color, fallbackOpacity: Double = 0.92) -> some View {
-        modifier(WidgetSemanticForeground(fullColor: fullColor, fallbackOpacity: fallbackOpacity))
-    }
-
-    fileprivate func widgetTintBackground(_ tint: Color, cornerRadius: CGFloat, fullColorOpacity: Double = 0.24) -> some View {
-        modifier(WidgetFullColorTintBackground(tint: tint, cornerRadius: cornerRadius, fullColorOpacity: fullColorOpacity))
-    }
-}
-
-extension Image {
-    @ViewBuilder
-    fileprivate func widgetAccentedSymbol() -> some View {
-        if #available(macOS 15.0, *) {
-            widgetAccentedRenderingMode(.fullColor)
-        } else {
-            self
-        }
-    }
-}
-
-struct SmallSignInWidgetView: View {
+struct ToolboxWidgetContent: View {
+    var size: ToolboxWidgetSize
+    var layout: ToolboxWidgetLayout
     var snapshot: WidgetSnapshot
-    var isInteractive = true
-
-    private var signIn: WidgetSignInSnapshot {
-        snapshot.signIn
-    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 8) {
-                Image(systemName: signIn.isTodaySigned ? "checkmark.seal.fill" : "seal")
-                    .widgetAccentedSymbol()
-                    .font(.system(size: 28, weight: .semibold))
-                    .widgetSemanticForeground(signIn.isTodaySigned ? .green : .orange)
-
-                Spacer(minLength: 0)
-
-                HStack(spacing: 4) {
-                    Text(signIn.isTodaySigned ? "已签到" : "待签到")
-                        .font(.system(size: 11, weight: .regular, design: .default))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .widgetNativeSecondary()
-                }
-                .accessibilityLabel(signIn.isTodaySigned ? "今日已签到" : "今日待签到")
-            }
-
-            Spacer(minLength: 0)
-
-            VStack(alignment: .leading, spacing: 4) {
-                Text(signIn.nickname ?? "旅行者")
-                    .font(.system(size: 13, weight: .regular, design: .default))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                    .widgetNativePrimary()
-
-                Text(signIn.uid.map { "UID \($0)" } ?? signIn.message ?? "登录后显示签到状态")
-                    .font(.system(size: 11, weight: .regular, design: .default))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.78)
-                    .widgetNativeSecondary()
-            }
-
-            Text(signIn.isTodaySigned ? "刷新状态" : "去签到")
-                .font(.system(size: 11, weight: .regular, design: .default))
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .widgetNativePrimary()
-        }
-        .padding(16)
-        .frame(width: 158, height: 158, alignment: .leading)
-    }
-}
-
-struct MediumGachaWidgetView: View {
-    var snapshot: WidgetSnapshot
-    var isInteractive = true
-
-    private var gacha: WidgetGachaSnapshot {
-        snapshot.gacha
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top, spacing: 10) {
-                VStack(alignment: .leading, spacing: 5) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "sparkles")
-                            .widgetAccentedSymbol()
-                            .font(.system(size: 13, weight: .regular, design: .default))
-                            .widgetNativePrimary()
-
-                        Text("祈愿记录")
-                            .font(.system(size: 13, weight: .regular, design: .default))
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.78)
-                            .widgetNativePrimary()
-                    }
-
-                    Text(gacha.lastFiveStarName)
-                        .font(.system(size: 12, weight: .regular, design: .default))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
-                        .widgetNativePrimary()
-
-                    Text(gacha.totalPulls == 0 ? "同步记录后显示五星与垫数" : "最近五星")
-                        .font(.system(size: 12, weight: .regular, design: .default))
-                        .lineLimit(1)
-                        .widgetNativeSecondary()
-                }
-
-                Spacer(minLength: 0)
-            }
-
-            Spacer(minLength: 0)
-
-            HStack(spacing: 6) {
-                CompactWidgetMetric(title: "总抽数", value: "\(gacha.totalPulls)", systemImage: "tray.full", tint: .blue)
-                CompactWidgetMetric(title: "活动垫数", value: "\(gacha.activityPity)", systemImage: "person.crop.circle.badge.clock", tint: .orange)
-                CompactWidgetMetric(title: "常驻垫数", value: "\(gacha.standardPity)", systemImage: "clock", tint: .green)
+        Group {
+            switch size {
+            case .small: small
+            case .medium: medium
+            case .large: large
             }
         }
-        .padding(16)
-        .frame(width: 338, height: 158, alignment: .leading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(size == .large ? 18 : 16)
     }
-}
 
-struct LargeToolboxWidgetView: View {
-    var snapshot: WidgetSnapshot
-    var isInteractive = true
+    private var signIn: WidgetSignInSnapshot { snapshot.signIn }
+    private var gacha: WidgetGachaSnapshot { snapshot.gacha }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 18) {
-                LargeWidgetSummaryCard(
-                    title: "待签到",
-                    value: snapshot.signIn.statusText,
-                    detail: signInDetail,
-                    systemImage: snapshot.signIn.isTodaySigned ? "checkmark.seal.fill" : "seal",
-                    tint: snapshot.signIn.isTodaySigned ? .green : .orange
-                )
-
-                LargeWidgetSummaryCard(
-                    title: "祈愿记录",
-                    value: "\(snapshot.gacha.totalPulls) 抽",
-                    detail: "活动 \(snapshot.gacha.activityPity) · 常驻 \(snapshot.gacha.standardPity)",
-                    systemImage: "sparkles",
-                    tint: .purple
-                )
-            }
-
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: "checklist")
-                        .widgetAccentedSymbol()
-                        .font(.headline.weight(.medium))
-                        .widgetStablePrimary()
-
-                    Text("今日养成")
-                        .font(.headline.weight(.regular))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.78)
-                        .widgetStablePrimary()
+    private var small: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top) {
+                WidgetSymbol(name: symbol(for: layout.topic), tint: tint(for: layout.topic), theme: layout.theme)
+                    .font(.system(size: 28, weight: .medium))
+                Spacer(minLength: 4)
+                if layout.topic == .signIn {
+                    widgetText(signIn.statusText, size: 11, secondary: true)
                 }
-
-                if snapshot.planner.rows.isEmpty {
-                    Text("暂无待完成养成材料")
-                        .font(.subheadline)
-                        .lineLimit(1)
-                        .widgetStableSecondary(fallbackOpacity: 0.78)
+            }
+            Spacer(minLength: 4)
+            switch layout.topic {
+            case .signIn:
+                widgetText(signIn.nickname ?? "旅行者", size: 13)
+                if let detail = accountDetail {
+                    widgetText(detail, size: 11, secondary: true)
+                }
+                widgetText(signIn.isTodaySigned ? "刷新状态" : signIn.actionTitle, size: 11)
+                    .padding(.top, 4)
+            case .gacha:
+                widgetText(layout.smallMetric.title, size: 11, secondary: true)
+                if snapshot.gachaUnavailable == true {
+                    unavailableText(.gacha)
                 } else {
-                    ForEach(snapshot.planner.rows.prefix(2)) { row in
-                        PlannerWidgetRow(row: row)
+                    widgetText(layout.smallMetric.value(in: gacha), size: 20).monospacedDigit()
+                }
+            case .planner:
+                widgetText("今日养成", size: 13)
+                if let row = snapshot.planner.rows.first {
+                    widgetText(row.targetName, size: 13)
+                    widgetText(row.materialName, size: 11, secondary: true)
+                    plannerProgress(row)
+                } else if snapshot.plannerUnavailable == true {
+                    unavailableText(.planner)
+                } else {
+                    widgetText("暂无待完成材料", size: 11, secondary: true)
+                }
+            }
+        }
+    }
+
+    private var medium: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            moduleHeading(layout.topic, size: 13)
+            switch layout.topic {
+            case .signIn:
+                widgetText("\(signIn.statusText) · \(signIn.nickname ?? "旅行者")", size: 12)
+                if let detail = accountDetail {
+                    widgetText(detail, size: 12, secondary: true)
+                }
+            case .gacha:
+                if snapshot.gachaUnavailable == true {
+                    unavailableText(.gacha)
+                } else {
+                    widgetText(gacha.lastFiveStarName, size: 12)
+                    widgetText(gacha.totalPulls == 0 ? "同步记录后显示五星与垫数" : "最近五星", size: 12, secondary: true)
+                }
+            case .planner:
+                if let row = snapshot.planner.rows.first {
+                    widgetText("\(row.targetName) · \(row.materialName)", size: 12)
+                    plannerProgress(row)
+                } else if snapshot.plannerUnavailable == true {
+                    unavailableText(.planner)
+                } else {
+                    widgetText("暂无待完成养成材料", size: 12, secondary: true)
+                }
+            }
+            Spacer(minLength: 2)
+            if !layout.metrics.isEmpty {
+                metricRow(layout.metrics)
+            }
+        }
+    }
+
+    private var large: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ViewThatFits(in: .vertical) {
+                largeModules(plannerRowLimit: layout.modules.count == 1 ? 4 : 2)
+                largeModules(plannerRowLimit: layout.modules.count == 1 ? 2 : 1)
+            }
+            Spacer(minLength: 0)
+            HStack(spacing: 7) {
+                WidgetSymbol(name: "arrow.up.right.circle.fill", tint: .blue, theme: layout.theme)
+                    .font(.system(size: 13))
+                widgetText(largeActionTitle, size: 13)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .modifier(WidgetTile(tint: .blue, theme: layout.theme, strength: 0.42))
+        }
+    }
+
+    private var largeActionTitle: String {
+        guard layout.modules.count == 1 else { return "打开工具箱" }
+        switch layout.modules.first {
+        case .signIn: return signIn.isTodaySigned ? "刷新状态" : signIn.actionTitle
+        case .gacha: return "打开祈愿记录"
+        case .planner: return "打开养成规划"
+        default: return "打开工具箱"
+        }
+    }
+
+    private func largeModules(plannerRowLimit: Int) -> some View {
+        let modules = layout.modules
+        return VStack(spacing: 10) {
+            if modules.count >= 2, !modules.prefix(2).contains(.planner) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(modules.prefix(2)) { module in
+                        largeModule(module, expanded: false, plannerRowLimit: plannerRowLimit)
+                    }
+                }
+                ForEach(modules.dropFirst(2)) { module in
+                    largeModule(module, expanded: true, plannerRowLimit: plannerRowLimit)
+                }
+            } else {
+                ForEach(modules) { module in
+                    largeModule(module, expanded: modules.count < 3, plannerRowLimit: plannerRowLimit)
+                }
+            }
+        }
+    }
+
+    private func largeModule(_ module: ToolboxWidgetModule, expanded: Bool, plannerRowLimit: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if expanded || module == .planner {
+                moduleHeading(module, size: 13)
+            } else {
+                WidgetSymbol(name: symbol(for: module), tint: tint(for: module), theme: layout.theme)
+                    .font(.system(size: 24, weight: .semibold))
+                widgetText(module.title, size: 11, secondary: true)
+            }
+            switch module {
+            case .signIn:
+                widgetText(signIn.statusText, size: 18)
+                widgetText(signIn.isSignedIn ? "本月 \(signIn.totalSignDay) 天" : signIn.actionTitle, size: 11, secondary: true)
+            case .gacha:
+                if snapshot.gachaUnavailable == true {
+                    unavailableText(.gacha)
+                } else {
+                    widgetText("\(gacha.totalPulls.formatted()) 抽", size: 18).monospacedDigit()
+                    if expanded {
+                        widgetText(gacha.lastFiveStarName, size: 12)
+                        metricRow([.activityPity, .standardPity, .fiveStarCount], showsTile: false)
+                    } else {
+                        widgetText("活动 \(gacha.activityPity) · 常驻 \(gacha.standardPity)", size: 11, secondary: true)
+                    }
+                }
+            case .planner:
+                if snapshot.planner.rows.isEmpty {
+                    if snapshot.plannerUnavailable == true {
+                        unavailableText(.planner)
+                    } else {
+                        widgetText("暂无待完成养成材料", size: 11, secondary: true)
+                    }
+                } else {
+                    ForEach(snapshot.planner.rows.prefix(plannerRowLimit)) { row in
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack {
+                                widgetText("\(row.targetName) · \(row.materialName)", size: 11)
+                                Spacer(minLength: 4)
+                                widgetText("\(row.owned.formatted())/\(row.required.formatted())", size: 11, secondary: true)
+                                    .monospacedDigit()
+                            }
+                            plannerProgress(row)
+                        }
                     }
                 }
             }
-            .padding(12)
-            .widgetTintBackground(.blue, cornerRadius: 18, fullColorOpacity: 0.42)
-
-            Spacer(minLength: 0)
-
-            HStack(spacing: 10) {
-                HStack(spacing: 6) {
-                    Image(systemName: "arrow.up.right.circle.fill")
-                        .widgetAccentedSymbol()
-                        .font(.headline.weight(.medium))
-                        .widgetStablePrimary()
-
-                    Text("打开工具箱")
-                        .font(.headline.weight(.regular))
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.72)
-                        .widgetStablePrimary()
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-            .widgetTintBackground(.blue, cornerRadius: 18, fullColorOpacity: 0.42)
         }
-        .padding(18)
-        .frame(width: 338, height: 354, alignment: .topLeading)
-    }
-
-    private var signInDetail: String {
-        if snapshot.signIn.isTodaySigned {
-            return "本月 \(snapshot.signIn.totalSignDay) 天"
-        }
-        return snapshot.signIn.actionTitle == "去签到" ? "去签到" : snapshot.signIn.actionTitle
-    }
-}
-
-private struct CompactWidgetMetric: View {
-    var title: String
-    var value: String
-    var systemImage: String
-    var tint: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 5) {
-                Image(systemName: systemImage)
-                    .widgetAccentedSymbol()
-                    .font(.caption2.weight(.medium))
-                    .widgetNativePrimary()
-
-                Text(title)
-                    .font(.caption2.weight(.medium))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.62)
-                    .widgetNativePrimary()
-            }
-
-            Text(value)
-                .font(.title3.weight(.medium))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.75)
-                .widgetNativePrimary()
-        }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .widgetTintBackground(tint, cornerRadius: 16)
-    }
-}
-
-private struct LargeWidgetSummaryCard: View {
-    var title: String
-    var value: String
-    var detail: String
-    var systemImage: String
-    var tint: Color
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: systemImage)
-                .widgetAccentedSymbol()
-                .font(.system(size: 24, weight: .semibold))
-                .widgetStablePrimary()
-
-            Text(title)
-                .font(.caption.weight(.medium))
-                .lineLimit(1)
-                .widgetStableSecondary(fallbackOpacity: 0.78)
-
-            Text(value)
-                .font(.title3.weight(.medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.72)
-                .widgetStablePrimary()
-
-            Text(detail)
-                .font(.caption)
-                .lineLimit(1)
-                .minimumScaleFactor(0.72)
-                .widgetStableSecondary(fallbackOpacity: 0.78)
-        }
         .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .widgetTintBackground(tint, cornerRadius: 18, fullColorOpacity: 0.42)
+        .modifier(WidgetTile(tint: tint(for: module), theme: layout.theme, strength: 0.42))
     }
-}
 
-private struct PlannerWidgetRow: View {
-    var row: WidgetPlannerRow
+    private func plannerProgress(_ row: WidgetPlannerRow) -> some View {
+        ProgressView(value: min(max(row.completion, 0), 1))
+            .controlSize(.mini)
+            .accessibilityLabel(row.materialName)
+    }
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(row.targetName)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-                    .widgetStablePrimary()
-
-                Spacer(minLength: 0)
-
-                Text("\(row.owned)/\(row.required)")
-                    .font(.caption.monospacedDigit().weight(.semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.68)
-                    .widgetStableSecondary()
+    private func metricRow(_ metrics: [ToolboxWidgetMetric], showsTile: Bool = true) -> some View {
+        HStack(spacing: 6) {
+            ForEach(metrics) { metric in
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 4) {
+                        WidgetSymbol(name: metric.symbol, tint: tint(for: metric), theme: layout.theme)
+                            .font(.system(size: 10))
+                        widgetText(metric.title, size: 10)
+                    }
+                    widgetText(snapshot.gachaUnavailable == true ? "—" : metric.value(in: gacha),
+                               size: metric == .lastFiveStar ? 12 : 16)
+                        .monospacedDigit()
+                }
+                .padding(showsTile ? 8 : 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .modifier(WidgetTile(tint: tint(for: metric), theme: layout.theme, strength: showsTile ? 0.24 : 0))
             }
+        }
+    }
 
-            ProgressView(value: min(max(row.completion, 0), 1))
-                .controlSize(.mini)
-                .tint(.accentColor)
+    private func moduleHeading(_ module: ToolboxWidgetModule, size: CGFloat) -> some View {
+        HStack(spacing: 6) {
+            WidgetSymbol(name: symbol(for: module), tint: tint(for: module), theme: layout.theme)
+                .font(.system(size: size, weight: .medium))
+            widgetText(module.title, size: size)
+        }
+    }
 
-            Text(row.materialName)
-                .font(.caption2)
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .widgetStableSecondary()
+    private func unavailableText(_ module: ToolboxWidgetModule) -> some View {
+        widgetText("\(module.title)暂不可用", size: 11, secondary: true)
+    }
+
+    private var accountDetail: String? {
+        if !signIn.isSignedIn { return signIn.message ?? "登录后显示签到状态" }
+        if layout.showUID, let uid = signIn.uid { return "UID \(uid)" }
+        return nil
+    }
+
+    private func symbol(for module: ToolboxWidgetModule) -> String {
+        switch module {
+        case .signIn: signIn.isTodaySigned ? "checkmark.seal.fill" : "seal"
+        case .gacha: "sparkles"
+        case .planner: "checklist"
+        }
+    }
+
+    private func tint(for module: ToolboxWidgetModule) -> Color {
+        switch module {
+        case .signIn: signIn.isTodaySigned ? .green : .orange
+        case .gacha: .purple
+        case .planner: .blue
+        }
+    }
+
+    private func tint(for metric: ToolboxWidgetMetric) -> Color {
+        switch metric {
+        case .totalPulls: .blue
+        case .activityPity: .orange
+        case .standardPity: .green
+        case .fiveStarCount, .lastFiveStar: .purple
         }
     }
 }
 
-struct SmallWidgetSystemPlaceholderView: View {
-    var body: some View {
-        SmallSignInWidgetView(snapshot: .empty, isInteractive: false)
+// Keep text in WidgetKit's primary group with no scale, shadow, or material effect.
+@MainActor
+private func widgetText(_ value: String, size: CGFloat, secondary: Bool = false) -> some View {
+    Text(value)
+        .font(.system(size: size))
+        .lineLimit(1)
+        .truncationMode(.tail)
+        .modifier(WidgetTextForeground(secondary: secondary))
+}
+
+private struct WidgetTextForeground: ViewModifier {
+    var secondary: Bool
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
+    func body(content: Content) -> some View {
+        content.foregroundStyle(secondary && renderingMode == .fullColor ? .secondary : .primary)
     }
 }
 
-struct MediumWidgetSystemPlaceholderView: View {
+private struct WidgetSymbol: View {
+    var name: String
+    var tint: Color
+    var theme: ToolboxWidgetTheme
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
     var body: some View {
-        MediumGachaWidgetView(snapshot: .empty, isInteractive: false)
+        Image(systemName: name)
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(renderingMode == .fullColor && theme == .classic ? tint : Color.primary)
+            .accessibilityHidden(true)
     }
 }
 
-struct LargeWidgetSystemPlaceholderView: View {
-    var body: some View {
-        LargeToolboxWidgetView(snapshot: .empty, isInteractive: false)
+private struct WidgetTile: ViewModifier {
+    var tint: Color
+    var theme: ToolboxWidgetTheme
+    var strength: Double
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
+    func body(content: Content) -> some View {
+        content.background {
+            if renderingMode == .fullColor, theme == .classic, strength > 0 {
+                RoundedRectangle(cornerRadius: 16)
+                    .fill(tint.opacity(strength))
+            }
+        }
     }
 }
-
-#if DEBUG && !WIDGET_EXTENSION_BUNDLE_BUILD
-#Preview("Small Widget") {
-    SmallSignInWidgetView(snapshot: .empty)
-}
-
-#Preview("Medium Widget") {
-    MediumGachaWidgetView(snapshot: .empty)
-}
-
-#Preview("Large Widget") {
-    LargeToolboxWidgetView(snapshot: .empty)
-}
-#endif

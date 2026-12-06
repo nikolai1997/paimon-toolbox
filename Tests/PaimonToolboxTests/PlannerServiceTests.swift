@@ -145,6 +145,8 @@ final class PlannerServiceTests: XCTestCase {
         XCTAssertEqual(plan.targetLevel, 60)
         XCTAssertEqual(plan.requirements.first { $0.materialName == "远海夷地的瑚枝" }?.required, 5)
         XCTAssertEqual(plan.requirements.first { $0.materialName == "远海夷地的玉枝" }?.required, 14)
+        XCTAssertEqual(plan.requirements.first { $0.materialName == "精锻用魔矿" }?.required, 218)
+        XCTAssertEqual(plan.requirements.first { $0.materialName == "摩拉" }?.required, 217_862)
     }
 
     func testAppStoreDoesNotCreateWeaponPlanWhenExactStagesAreMissing() async {
@@ -197,17 +199,38 @@ final class PlannerServiceTests: XCTestCase {
         XCTAssertEqual(store.plans, [original])
         XCTAssertTrue(store.errorMessage?.contains("保存养成计划失败") == true)
     }
+
+    func testConcurrentInventoryEditsPreserveBothRequirements() async {
+        let service = InMemoryPlannerService()
+        service.writeDelay = .milliseconds(40)
+        let plan = CultivationPlan(id: UUID(), targetName: "计划", targetKind: "角色", currentLevel: 1, targetLevel: 90,
+            requirements: [
+                MaterialRequirement(id: "first", materialName: "材料甲", required: 10, owned: 0),
+                MaterialRequirement(id: "second", materialName: "材料乙", required: 10, owned: 0)
+            ])
+        let store = AppStore(plannerService: service)
+        store.plans = [plan]
+
+        async let first: Void = store.updateRequirement(planID: plan.id, requirementID: "first", owned: 3)
+        async let second: Void = store.updateRequirement(planID: plan.id, requirementID: "second", owned: 7)
+        _ = await (first, second)
+
+        XCTAssertEqual(store.plans.first?.requirements.map(\.owned), [3, 7])
+        XCTAssertEqual(service.savedPlans, store.plans)
+    }
 }
 
 @MainActor
 private final class InMemoryPlannerService: PlannerServicing {
     var savedPlans: [CultivationPlan] = []
+    var writeDelay: Duration?
 
     func loadPlans() async throws -> [CultivationPlan] {
         savedPlans
     }
 
     func savePlans(_ plans: [CultivationPlan]) async throws {
+        if let writeDelay { try await Task.sleep(for: writeDelay) }
         savedPlans = plans
     }
 }

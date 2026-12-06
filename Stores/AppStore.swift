@@ -14,6 +14,12 @@ final class AppStore {
     var selectedGachaUID: String?
     var gachaSummary = GachaSummary(totalPulls: 0, fiveStarCount: 0, fourStarCount: 0, activityPity: 0, standardPity: 0)
     var plans: [CultivationPlan] = []
+    let batchLibrary: CultivationBatchLibrary
+    private(set) var isLoadingLocalData = false
+    private(set) var gachaReadError: String?
+    private(set) var plannerReadError: String?
+    var canWriteGachaRecords: Bool { !isLoadingLocalData && gachaReadError == nil }
+    var canWritePlans: Bool { !isLoadingLocalData && plannerReadError == nil }
     var overviewData: OverviewData = .empty
     var accountStatus: LocalAccountStatus = .signedOut {
         didSet {
@@ -110,6 +116,8 @@ final class AppStore {
     @ObservationIgnored private var deskDailyNoteRequestInFlight = false
     @ObservationIgnored private var deskDirectServer: DeskDirectServer?
     @ObservationIgnored private var deskDevicePresenceTask: Task<Void, Never>?
+    @ObservationIgnored private let gachaMutations = LocalMutationQueue()
+    @ObservationIgnored private let planMutations = LocalMutationQueue()
 
     private let metadataService: MetadataServicing
     private let overviewDataService: OverviewDataServicing
@@ -128,6 +136,7 @@ final class AppStore {
         overviewDataService: OverviewDataServicing = LocalOverviewDataService(),
         gachaService: GachaLogServicing = LocalGachaLogService(),
         plannerService: PlannerServicing = LocalPlannerService(),
+        batchLibrary: CultivationBatchLibrary = CultivationBatchLibrary(),
         accountService: AccountSessionServicing = LocalAccountSessionService(),
         autoSignInStore: AutoSignInStoring = UserDefaultsAutoSignInStore(),
         tokenRefreshStore: AccountTokenRefreshStoring = UserDefaultsAccountTokenRefreshStore(),
@@ -142,6 +151,7 @@ final class AppStore {
         self.overviewDataService = overviewDataService
         self.gachaService = gachaService
         self.plannerService = plannerService
+        self.batchLibrary = batchLibrary
         self.accountService = accountService
         self.autoSignInStore = autoSignInStore
         self.tokenRefreshStore = tokenRefreshStore
@@ -184,6 +194,8 @@ final class AppStore {
         autoRefreshRemoteMetadata: Bool = RemoteDataSettings.isAutoRefreshEnabled,
         now: Date = Date()
     ) async {
+        guard !isLoadingLocalData else { return }
+        isLoadingLocalData = true
         successMessage = nil
         errorMessage = nil
         var loadErrors: [String] = []
@@ -203,22 +215,31 @@ final class AppStore {
             loadErrors.append("公开活动数据加载失败：\(error.localizedDescription)")
         }
 
-        do {
-            gachaRecords = try await gachaService.loadRecords()
-            normalizeGachaUIDSelection()
-            refreshGachaSummary()
-        } catch {
-            gachaRecords = []
-            gachaSummary = gachaService.summary(for: [])
-            loadErrors.append("祈愿记录加载失败：\(error.localizedDescription)")
+        await gachaMutations.run { [self] in
+            do {
+                gachaRecords = try await gachaService.loadRecords()
+                normalizeGachaUIDSelection()
+                refreshGachaSummary()
+                gachaReadError = nil
+            } catch {
+                let message = "祈愿记录加载失败：\(error.localizedDescription)"
+                gachaReadError = message
+                loadErrors.append(message)
+            }
         }
 
-        do {
-            plans = try await plannerService.loadPlans()
-        } catch {
-            plans = []
-            loadErrors.append("养成计划加载失败：\(error.localizedDescription)")
+        await planMutations.run { [self] in
+            do {
+                plans = try await plannerService.loadPlans()
+                plannerReadError = nil
+            } catch {
+                let message = "养成计划加载失败：\(error.localizedDescription)"
+                plannerReadError = message
+                loadErrors.append(message)
+            }
         }
+        batchLibrary.load()
+        isLoadingLocalData = false
 
         accountStatus = accountService.loadStatus()
         dailyNote = nil
@@ -572,31 +593,38 @@ final class AppStore {
     }
 
     func importGachaRecords(from url: URL) async {
-        do {
-            gachaRecords = try await gachaService.importRecords(from: url, into: gachaRecords)
-            normalizeGachaUIDSelection()
-            refreshGachaSummary()
-            successMessage = "已导入并合并 \(gachaRecords.count) 条祈愿记录"
-            errorMessage = nil
-            publishWidgetSnapshot()
-        } catch {
-            errorMessage = "导入失败：\(error.localizedDescription)"
+        await gachaMutations.run { [self] in
+            guard canWriteGachaRecords else { return }
+            do {
+                gachaRecords = try await gachaService.importRecords(from: url, into: gachaRecords)
+                normalizeGachaUIDSelection()
+                refreshGachaSummary()
+                successMessage = "已导入并合并 \(gachaRecords.count) 条祈愿记录"
+                errorMessage = nil
+                publishWidgetSnapshot()
+            } catch {
+                errorMessage = "导入失败：\(error.localizedDescription)"
+            }
         }
     }
 
     func reloadLocalGachaRecords() async {
-        do {
-            gachaRecords = try await gachaService.loadRecords()
-            normalizeGachaUIDSelection()
-            refreshGachaSummary()
-            successMessage = gachaRecords.isEmpty ? nil : "已读取本机 \(gachaRecords.count) 条祈愿记录"
-            errorMessage = nil
-            publishWidgetSnapshot()
-        } catch {
-            gachaRecords = []
-            gachaSummary = gachaService.summary(for: [])
-            successMessage = nil
-            errorMessage = "本地祈愿记录读取失败：\(error.localizedDescription)"
+        await gachaMutations.run { [self] in
+            do {
+                gachaRecords = try await gachaService.loadRecords()
+                normalizeGachaUIDSelection()
+                refreshGachaSummary()
+                gachaReadError = nil
+                successMessage = gachaRecords.isEmpty ? nil : "已读取本机 \(gachaRecords.count) 条祈愿记录"
+                errorMessage = nil
+                publishWidgetSnapshot()
+            } catch {
+                successMessage = nil
+                let message = "本地祈愿记录读取失败：\(error.localizedDescription)"
+                gachaReadError = message
+                errorMessage = message
+                publishWidgetSnapshot()
+            }
         }
     }
 
@@ -611,25 +639,36 @@ final class AppStore {
     }
 
     func syncGachaRecordsFromAccount() async {
+        guard !isAccountBusy, canWriteGachaRecords else { return }
         isAccountBusy = true
         defer { isAccountBusy = false }
+        let accountID = accountStatus.accountID
+        let selectedUID = accountStatus.selectedRole?.uid
 
         do {
             let loadedRecords = try await accountService.loadGachaRecords()
-            let selectedUID = accountStatus.selectedRole?.uid
             let remoteRecords = loadedRecords.map { record in
                 var ownedRecord = record
                 ownedRecord.uid = selectedUID ?? ownedRecord.uid
                 return ownedRecord
             }
-            let merged = GachaLogDocument.mergedRecords(existing: gachaRecords, imported: remoteRecords)
-            try await gachaService.replaceRecords(merged)
-            gachaRecords = merged
-            normalizeGachaUIDSelection()
-            refreshGachaSummary()
-            successMessage = "已从账号更新 \(remoteRecords.count) 条祈愿记录，当前共 \(merged.count) 条"
-            errorMessage = nil
-            publishWidgetSnapshot()
+            await gachaMutations.run { [self] in
+                guard canWriteGachaRecords, accountStatus.accountID == accountID,
+                      accountStatus.selectedRole?.uid == selectedUID else { return }
+                do {
+                    let merged = GachaLogDocument.mergedRecords(existing: gachaRecords, imported: remoteRecords)
+                    try await gachaService.replaceRecords(merged)
+                    gachaRecords = merged
+                    normalizeGachaUIDSelection()
+                    refreshGachaSummary()
+                    successMessage = "已从账号更新 \(remoteRecords.count) 条祈愿记录，当前共 \(merged.count) 条"
+                    errorMessage = nil
+                    publishWidgetSnapshot()
+                } catch {
+                    successMessage = nil
+                    errorMessage = "账号更新祈愿记录失败：\(error.localizedDescription)"
+                }
+            }
         } catch {
             successMessage = nil
             errorMessage = "账号更新祈愿记录失败：\(error.localizedDescription)"
@@ -637,24 +676,52 @@ final class AppStore {
     }
 
     func updateRequirement(planID: CultivationPlan.ID, requirementID: MaterialRequirement.ID, owned: Int) async {
-        var candidate = plans
-        guard let planIndex = candidate.firstIndex(where: { $0.id == planID }),
-              let requirementIndex = candidate[planIndex].requirements.firstIndex(where: { $0.id == requirementID }) else {
-            return
+        await commitPlans(message: "养成计划已保存") { candidate in
+            guard let planIndex = candidate.firstIndex(where: { $0.id == planID }),
+                  let requirementIndex = candidate[planIndex].requirements.firstIndex(where: { $0.id == requirementID }) else { return }
+            candidate[planIndex].requirements[requirementIndex].owned = max(owned, 0)
         }
-        candidate[planIndex].requirements[requirementIndex].owned = max(owned, 0)
-        await commitPlans(candidate, message: "养成计划已保存")
+    }
+
+    func reloadLocalPlans() async {
+        await planMutations.run { [self] in
+            do {
+                plans = try await plannerService.loadPlans()
+                plannerReadError = nil
+                errorMessage = nil
+                publishWidgetSnapshot()
+            } catch {
+                let message = "养成计划加载失败：\(error.localizedDescription)"
+                plannerReadError = message
+                errorMessage = message
+                publishWidgetSnapshot()
+            }
+        }
+    }
+
+    func loadCultivationBatches() {
+        let previousError = batchLibrary.loadError
+        batchLibrary.load()
+        if !isLoadingLocalData, previousError != batchLibrary.loadError { publishWidgetSnapshot() }
+    }
+
+    func saveCultivationBatch(_ batch: CultivationBatch) throws {
+        try batchLibrary.save(batch)
+        publishWidgetSnapshot()
+    }
+
+    func deleteCultivationBatch(_ id: CultivationBatch.ID) throws {
+        try batchLibrary.delete(id)
+        publishWidgetSnapshot()
     }
 
     func deletePlans(at offsets: IndexSet) async {
-        var candidate = plans
-        candidate.remove(atOffsets: offsets)
-        await commitPlans(candidate, message: "养成计划已删除")
+        let ids = Set(offsets.compactMap { plans.indices.contains($0) ? plans[$0].id : nil })
+        await commitPlans(message: "养成计划已删除") { $0.removeAll { ids.contains($0.id) } }
     }
 
     func deletePlan(id: CultivationPlan.ID) async {
-        let candidate = plans.filter { $0.id != id }
-        await commitPlans(candidate, message: "养成计划已删除")
+        await commitPlans(message: "养成计划已删除") { $0.removeAll { $0.id == id } }
     }
 
     func createCharacterPlan(
@@ -693,7 +760,7 @@ final class AppStore {
                 elementalBurstTargetLevel: elementalBurstTargetLevel
             )
         )
-        await commitPlans([plan] + plans, message: "已创建 \(character.name) 的养成计划")
+        await commitPlans(message: "已创建 \(character.name) 的养成计划") { $0.insert(plan, at: 0) }
     }
 
     func createWeaponPlan(
@@ -701,9 +768,10 @@ final class AppStore {
         currentLevel: Int = 1,
         targetLevel: Int = 90
     ) async {
-        let result = CultivationCalculator.weaponRequirements(
-            stages: weapon.ascensionStages,
-            levelRange: CultivationLevelRange(current: currentLevel, target: targetLevel)
+        let targetLevel = min(targetLevel, weapon.maximumCultivationLevel)
+        let currentLevel = min(currentLevel, targetLevel)
+        let result = CultivationCalculator.weaponUpgradeRequirements(
+            for: weapon, levelRange: CultivationLevelRange(current: currentLevel, target: targetLevel)
         )
         guard case .exact(let totals) = result else {
             successMessage = nil
@@ -719,7 +787,7 @@ final class AppStore {
             targetLevel: targetLevel,
             requirements: CultivationCalculator.materialRequirements(from: totals)
         )
-        await commitPlans([plan] + plans, message: "已创建 \(weapon.name) 的养成计划")
+        await commitPlans(message: "已创建 \(weapon.name) 的养成计划") { $0.insert(plan, at: 0) }
     }
 
     private func characterRequirements(
@@ -1746,13 +1814,24 @@ final class AppStore {
     }
 
     private func publishWidgetSnapshot(generatedAt: Date = Date()) {
-        let snapshot = WidgetSnapshot.make(
+        guard !isLoadingLocalData else { return }
+        var snapshot = WidgetSnapshot.make(
             accountStatus: accountStatus,
             gachaRecords: activeGachaRecords,
             gachaSummary: gachaSummary,
             plans: plans,
+            batches: batchLibrary.batches,
+            metadata: metadata,
             generatedAt: generatedAt
         )
+        if gachaReadError != nil {
+            snapshot.gacha = .empty
+            snapshot.gachaUnavailable = true
+        }
+        if plannerReadError != nil || batchLibrary.loadError != nil
+            || (!batchLibrary.batches.isEmpty && metadata == nil) {
+            snapshot.plannerUnavailable = true
+        }
         widgetSnapshot = snapshot
 
         do {
@@ -1847,15 +1926,21 @@ final class AppStore {
         return UInt64(seconds * 1_000_000_000)
     }
 
-    private func commitPlans(_ candidate: [CultivationPlan], message: String) async {
-        do {
-            try await plannerService.savePlans(candidate)
-            plans = candidate
-            successMessage = message
-            errorMessage = nil
-            publishWidgetSnapshot()
-        } catch {
-            errorMessage = "保存养成计划失败：\(error.localizedDescription)"
+    private func commitPlans(message: String, update: @escaping (inout [CultivationPlan]) -> Void) async {
+        await planMutations.run { [self] in
+            guard canWritePlans else { return }
+            var candidate = plans
+            update(&candidate)
+            guard candidate != plans else { return }
+            do {
+                try await plannerService.savePlans(candidate)
+                plans = candidate
+                successMessage = message
+                errorMessage = nil
+                publishWidgetSnapshot()
+            } catch {
+                errorMessage = "保存养成计划失败：\(error.localizedDescription)"
+            }
         }
     }
 
@@ -1925,7 +2010,25 @@ final class AppStore {
     }
 
     private func reloadOverviewData() async throws {
+        // Batch requirements depend on the active material catalog.
+        if !batchLibrary.batches.isEmpty { publishWidgetSnapshot() }
         overviewData = try await overviewDataService.loadOverviewData()
+    }
+}
+
+@MainActor
+private final class LocalMutationQueue {
+    private var tail: Task<Void, Never>?
+
+    func run(_ operation: @escaping @MainActor () async -> Void) async {
+        let previous = tail
+        // Main-actor isolation alone does not serialize a read-modify-write across an await.
+        let task = Task {
+            await previous?.value
+            await operation()
+        }
+        tail = task
+        await task.value
     }
 }
 

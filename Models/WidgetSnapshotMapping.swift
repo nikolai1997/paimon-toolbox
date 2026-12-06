@@ -6,13 +6,15 @@ extension WidgetSnapshot {
         gachaRecords: [GachaRecord],
         gachaSummary: GachaSummary,
         plans: [CultivationPlan],
+        batches: [CultivationBatch] = [],
+        metadata: MetadataBundle? = nil,
         generatedAt: Date = Date()
     ) -> WidgetSnapshot {
         WidgetSnapshot(
             generatedAt: generatedAt,
             signIn: WidgetSignInSnapshot(status: accountStatus, generatedAt: generatedAt),
             gacha: WidgetGachaSnapshot(records: gachaRecords, summary: gachaSummary),
-            planner: WidgetPlannerSnapshot(plans: plans)
+            planner: WidgetPlannerSnapshot(plans: plans, batches: batches, metadata: metadata)
         )
     }
 }
@@ -86,19 +88,25 @@ extension WidgetGachaSnapshot {
 }
 
 extension WidgetPlannerSnapshot {
-    init(plans: [CultivationPlan]) {
-        self.init(
-            rows: plans
-                .filter { $0.completion < 1 }
-                .sorted { lhs, rhs in
-                    if lhs.completion != rhs.completion {
-                        return lhs.completion < rhs.completion
-                    }
-                    return lhs.targetName.localizedStandardCompare(rhs.targetName) == .orderedAscending
-                }
-                .prefix(2)
-                .compactMap(WidgetPlannerRow.init(plan:))
-        )
+    init(plans: [CultivationPlan], batches: [CultivationBatch] = [], metadata: MetadataBundle? = nil) {
+        var rows = plans.filter { $0.completion < 1 }.compactMap(WidgetPlannerRow.init(plan:))
+        if !batches.isEmpty, let metadata {
+            let catalog = BatchCultivationCatalog(metadata)
+            rows += batches.compactMap { batch in
+                let requirements = catalog.requirements(for: batch)
+                guard let material = requirements.rows.first(where: { $0.remaining > 0 }) else { return nil }
+                let progress = requirements.targets.compactMap(\.completion)
+                guard !progress.isEmpty else { return nil }
+                return WidgetPlannerRow(id: batch.id, targetName: batch.name, materialName: material.name,
+                    owned: material.owned, required: material.required,
+                    completion: progress.reduce(0, +) / Double(progress.count))
+            }
+        }
+        rows.sort { lhs, rhs in
+            if lhs.completion != rhs.completion { return lhs.completion < rhs.completion }
+            return lhs.targetName.localizedStandardCompare(rhs.targetName) == .orderedAscending
+        }
+        self.init(rows: Array(rows.prefix(2)))
     }
 }
 

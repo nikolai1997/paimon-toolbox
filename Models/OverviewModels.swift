@@ -297,7 +297,7 @@ enum OverviewSummary {
         now: Date = Date(),
         limit: Int = 5
     ) -> [RerunTimerEntry] {
-        let charactersByID = Dictionary(uniqueKeysWithValues: characters.map { ($0.id, $0) })
+        let charactersByID = Dictionary(characters.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         return rerunTimers(
             from: events.filter { $0.type != 302 },
@@ -322,7 +322,7 @@ enum OverviewSummary {
         now: Date = Date(),
         limit: Int = 5
     ) -> [RerunTimerEntry] {
-        let weaponsByID = Dictionary(uniqueKeysWithValues: weapons.map { ($0.id, $0) })
+        let weaponsByID = Dictionary(weapons.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
         return rerunTimers(
             from: events.filter { $0.type == 302 },

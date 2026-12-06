@@ -4,6 +4,7 @@ struct PlannerView: View {
     @Bindable var store: AppStore
     @State private var displayMode: PlannerDisplayMode = .plans
     @State private var targetKind: PlannerTargetKind = .character
+    @State private var showBatches = false
     @State private var targetSearchText = ""
     @State private var selectedCharacterID: GameCharacter.ID?
     @State private var selectedWeaponID: Weapon.ID?
@@ -17,6 +18,31 @@ struct PlannerView: View {
     @State private var elementalBurstTargetLevel = 10
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("养成规划").font(.largeTitle.bold())
+                Spacer()
+                Picker("养成方式", selection: $showBatches) {
+                    Text("单项计划").tag(false)
+                    Text("批量养成").tag(true)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 190)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+
+            if showBatches {
+                CultivationBatchView(store: store)
+            } else {
+                singlePlanner
+            }
+        }
+        .background(.clear)
+    }
+
+    private var singlePlanner: some View {
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 14) {
                 plannerHeader
@@ -25,7 +51,7 @@ struct PlannerView: View {
             .padding(20)
             .glassPanel(cornerRadius: 18)
             .padding(.horizontal, 24)
-            .padding(.top, 20)
+            .padding(.top, 12)
             .onAppear(perform: ensureDefaultSelection)
             .onChange(of: targetKind) { _, _ in
                 targetSearchText = ""
@@ -34,6 +60,11 @@ struct PlannerView: View {
             .onChange(of: targetSearchText) { _, _ in
                 syncSelectionWithFilteredTargets()
             }
+            .onChange(of: levelOptions) { _, options in
+                guard let maximum = options.last else { return }
+                currentLevel = min(currentLevel, maximum)
+                targetLevel = min(targetLevel, maximum)
+            }
 
             if let message = store.successMessage {
                 Label(message, systemImage: "checkmark.circle")
@@ -41,7 +72,7 @@ struct PlannerView: View {
                     .padding(.horizontal, 24)
             }
 
-            if let error = store.errorMessage {
+            if let error = store.plannerReadError ?? store.errorMessage {
                 Label(error, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.orange)
                     .padding(.horizontal, 24)
@@ -49,7 +80,16 @@ struct PlannerView: View {
 
             switch displayMode {
             case .plans:
-                if store.plans.isEmpty {
+                if store.plannerReadError != nil {
+                    ContentUnavailableView {
+                        Label("无法读取本机计划", systemImage: "exclamationmark.triangle")
+                    } actions: {
+                        Button("重新读取", systemImage: "arrow.clockwise") {
+                            Task { await store.reloadLocalPlans() }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if store.plans.isEmpty {
                     ContentUnavailableView("暂无养成计划", systemImage: "checklist", description: Text("从上方选择角色或武器后新增计划。"))
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .padding(24)
@@ -128,8 +168,8 @@ struct PlannerView: View {
 
     private var plannerTitle: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text("养成规划")
-                .font(.largeTitle.bold())
+            Text("单项计划")
+                .font(.headline)
             Text("按目标等级统计角色突破、天赋和等级素材。")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -158,7 +198,7 @@ struct PlannerView: View {
             } label: {
                 Label("新增计划", systemImage: "plus")
             }
-            .disabled(selectedTargetIsMissing)
+            .disabled(selectedTargetIsMissing || !store.canWritePlans)
         }
     }
 
@@ -359,17 +399,15 @@ struct PlannerView: View {
         fallbackSystemImage: String? = nil,
         fallbackColor: Color = .secondary
     ) -> some View {
-        if let url = materialArtworkURL(for: name) {
-            MetadataArtworkView(url: url, title: name, size: size, cornerRadius: cornerRadius)
+        if let material = store.metadata?.materials.first(where: { $0.name == name }),
+           let url = material.artworkURL {
+            MetadataArtworkView(url: url, title: name, size: size, cornerRadius: cornerRadius,
+                                fallbackURL: material.alternateArtworkURL)
         } else if let fallbackSystemImage {
             Image(systemName: fallbackSystemImage)
                 .foregroundStyle(fallbackColor)
                 .frame(width: size, height: size)
         }
-    }
-
-    private func materialArtworkURL(for materialName: String) -> URL? {
-        store.metadata?.materials.first { $0.name == materialName }?.iconURL
     }
 
     private func binding(for plan: CultivationPlan, requirement: MaterialRequirement) -> Binding<Int> {
@@ -509,7 +547,8 @@ struct PlannerView: View {
     }
 
     private var levelOptions: [Int] {
-        [1, 20, 40, 50, 60, 70, 80, 90]
+        let maximum = targetKind == .weapon ? selectedWeapon?.maximumCultivationLevel ?? 90 : 90
+        return [1, 20, 40, 50, 60, 70, 80, 90].filter { $0 <= maximum }
     }
 
     private var talentOptions: [Int] {

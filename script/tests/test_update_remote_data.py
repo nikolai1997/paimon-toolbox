@@ -654,6 +654,20 @@ class UpdateRemoteDataTests(unittest.TestCase):
             self.assertEqual([stage["breakpoint"] for stage in weapons[0]["ascensionStages"]], [20, 40, 50, 60, 70, 80])
             self.assertEqual(weapons[0]["ascensionStages"][0]["costs"][1], {"materialName": "材料 1", "count": 5})
 
+    def test_low_rarity_weapons_have_four_stages_and_zero_mora_is_not_a_material(self):
+        costs = {
+            f"ascend{index}": [
+                {"name": "摩拉", "count": 0 if index == 1 else 5_000},
+                {"name": "地脉的旧枝", "count": index},
+            ]
+            for index in range(1, 5)
+        }
+        for rarity in (1, 2):
+            stages = update_remote_data.convert_weapon_ascension_stages(costs, rarity)
+            self.assertEqual([stage["breakpoint"] for stage in stages], [20, 40, 50, 60])
+            self.assertEqual(stages[0]["costs"], [{"materialName": "地脉的旧枝", "count": 1}])
+        self.assertEqual(update_remote_data.convert_weapon_ascension_stages(costs, 3), [])
+
     def test_failed_fetch_without_any_nonempty_announcement_source_fails(self):
         with tempfile.TemporaryDirectory() as temporary:
             manual_dir = Path(temporary)

@@ -81,9 +81,12 @@ def swift_files(paths):
 
 APP_SOURCES = swift_files(["App", "Models", "Services", "Stores", "Support", "Views"])
 WIDGET_SOURCES = [
+    "Models/WidgetLayout.swift",
     "Models/WidgetSnapshot.swift",
+    "Services/WidgetPresetStore.swift",
     "Services/WidgetSnapshotStore.swift",
     "Support/AppPaths.swift",
+    "Support/ToolboxWidgetIntent.swift",
     "Support/WidgetTimelineReloader.swift",
     "Views/Widgets/ToolboxWidgetViews.swift",
     "Widgets/PaimonToolboxWidgets.swift",
@@ -93,6 +96,7 @@ APP_RESOURCES = [
     ("Resources/Sparkle-LICENSE.txt", "text", None),
     ("Resources/AppIcon.icns", "image.icns", None),
     ("Resources/metadata.sample.json", "text.json", None),
+    ("Resources/MaterialArtwork", "folder", None),
     ("assets/donations/wechat.png", "image.png", None),
     ("assets/donations/alipay.png", "image.png", None),
     ("data/public", "folder", "public"),

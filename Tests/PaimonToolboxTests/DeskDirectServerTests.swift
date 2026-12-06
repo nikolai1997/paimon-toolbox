@@ -2,6 +2,15 @@ import XCTest
 @testable import PaimonToolbox
 
 final class DeskDirectServerTests: XCTestCase {
+    func testHTTPParserRejectsBodyLengthsBeyondRequestBudget() {
+        for length in [DeskHTTPRequestParser.maximumRequestSize, Int.max] {
+            let header = Data("POST /v1/device/actions HTTP/1.1\r\nContent-Length: \(length)\r\n\r\n".utf8)
+            XCTAssertThrowsError(try DeskHTTPRequestParser.parse(header)) { error in
+                XCTAssertEqual(error as? DeskHTTPRequestParseError, .tooLarge)
+            }
+        }
+    }
+
     func testHTTPParserWaitsForDeclaredBodyAndPreservesJSONBytes() throws {
         let body = Data(#"{"action":"refresh"}"#.utf8)
         let complete = Self.request(method: "POST", target: "/v1/device/actions", body: body)

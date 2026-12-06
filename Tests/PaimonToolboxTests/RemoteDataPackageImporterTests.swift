@@ -74,6 +74,63 @@ final class RemoteDataPackageImporterTests: XCTestCase {
         await assertImportRejected(packageURL, by: service)
     }
 
+    func testRejectsDuplicateCatalogIDsWithoutReplacingPreviousCache() async throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cacheURL = directory.appending(path: "metadata-cache.json")
+        let service = BundledMetadataService(metadataCacheURL: cacheURL,
+            publicDataCacheDirectory: directory.appending(path: "public-data"))
+        let valid = makeMetadata(version: "last-good")
+        let validPackage = try makePackage(in: directory, metadata: valid)
+        _ = try await service.importMetadataPackage(from: validPackage)
+        let previousCache = DataGenerationStore.activeURL(for: cacheURL)
+
+        var invalid = valid
+        let weapon = try XCTUnwrap(valid.weapons.first)
+        invalid.weapons.append(weapon)
+        let invalidDirectory = directory.appending(path: "invalid")
+        try FileManager.default.createDirectory(at: invalidDirectory, withIntermediateDirectories: true)
+        let invalidPackage = try makePackage(in: invalidDirectory, metadata: invalid)
+        do {
+            _ = try await service.importMetadataPackage(from: invalidPackage)
+            XCTFail("Expected duplicate weapon ID to be rejected")
+        } catch {
+            XCTAssertEqual(error as? MetadataPackageImportError, .duplicateCatalogID(.weapons, weapon.id))
+        }
+        XCTAssertEqual(DataGenerationStore.activeURL(for: cacheURL), previousCache)
+        let cached = try await service.loadMetadata()
+        XCTAssertEqual(cached, valid)
+    }
+
+    func testRejectsWeaponCostOverflowWithoutReplacingPreviousCache() async throws {
+        let directory = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cacheURL = directory.appending(path: "metadata-cache.json")
+        let service = BundledMetadataService(metadataCacheURL: cacheURL,
+            publicDataCacheDirectory: directory.appending(path: "public-data"))
+        let valid = makeMetadata(version: "last-good")
+        _ = try await service.importMetadataPackage(from: makePackage(in: directory, metadata: valid))
+        let previousCache = DataGenerationStore.activeURL(for: cacheURL)
+
+        var invalid = valid
+        invalid.version = "unsafe-cost"
+        invalid.weapons[0].ascensionStages = [
+            WeaponAscensionStage(breakpoint: 20, costs: [WeaponAscensionCost(materialName: "突破材料", count: Int.max)])
+        ]
+        let invalidDirectory = directory.appending(path: "invalid")
+        try FileManager.default.createDirectory(at: invalidDirectory, withIntermediateDirectories: true)
+        let package = try makePackage(in: invalidDirectory, metadata: invalid)
+        do {
+            _ = try await service.importMetadataPackage(from: package)
+            XCTFail("Expected unsafe weapon cost to be rejected")
+        } catch {
+            XCTAssertEqual(error as? MetadataPackageImportError, .invalidWeaponCosts(invalid.weapons[0].id))
+        }
+        XCTAssertEqual(DataGenerationStore.activeURL(for: cacheURL), previousCache)
+        let cached = try await service.loadMetadata()
+        XCTAssertEqual(cached, valid)
+    }
+
     func testRejectsDuplicateManifestPath() async throws {
         let directory = try makeTemporaryDirectory()
         let cacheURL = directory.appending(path: "metadata-cache.json")

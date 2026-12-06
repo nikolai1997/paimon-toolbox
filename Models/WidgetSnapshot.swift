@@ -5,6 +5,8 @@ struct WidgetSnapshot: Codable, Equatable {
     var signIn: WidgetSignInSnapshot
     var gacha: WidgetGachaSnapshot
     var planner: WidgetPlannerSnapshot
+    var gachaUnavailable: Bool? = nil
+    var plannerUnavailable: Bool? = nil
 
     static let empty = WidgetSnapshot(
         generatedAt: Date(timeIntervalSince1970: 0),
@@ -15,6 +17,7 @@ struct WidgetSnapshot: Codable, Equatable {
 
     var hasDisplayableContent: Bool {
         signIn.isSignedIn || gacha.totalPulls > 0 || !planner.rows.isEmpty
+            || gachaUnavailable == true || plannerUnavailable == true
     }
 }
 

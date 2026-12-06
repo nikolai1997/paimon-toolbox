@@ -4,10 +4,10 @@ import WidgetKit
 struct ToolboxWidgetEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot
-    let isSystemPlaceholder: Bool
+    let layout: ToolboxWidgetLayout
 }
 
-struct ToolboxWidgetProvider: TimelineProvider {
+struct ToolboxWidgetProvider: AppIntentTimelineProvider {
     private let snapshotStore: WidgetSnapshotStoring
 
     init(snapshotStore: WidgetSnapshotStoring? = nil) {
@@ -19,25 +19,25 @@ struct ToolboxWidgetProvider: TimelineProvider {
     }
 
     func placeholder(in context: Context) -> ToolboxWidgetEntry {
-        ToolboxWidgetEntry(date: Date(), snapshot: .empty, isSystemPlaceholder: true)
+        ToolboxWidgetEntry(date: Date(), snapshot: .empty, layout: .standard(for: context.family.toolboxSize))
     }
 
-    func getSnapshot(in context: Context, completion: @escaping (ToolboxWidgetEntry) -> Void) {
-        completion(entry(at: Date()))
+    func snapshot(for configuration: ToolboxWidgetIntent, in context: Context) async -> ToolboxWidgetEntry {
+        entry(at: Date(), layout: configuration.layout(for: context.family.toolboxSize))
     }
 
-    func getTimeline(in context: Context, completion: @escaping (Timeline<ToolboxWidgetEntry>) -> Void) {
+    func timeline(for configuration: ToolboxWidgetIntent, in context: Context) async -> Timeline<ToolboxWidgetEntry> {
         let now = Date()
-        let entry = entry(at: now)
+        let entry = entry(at: now, layout: configuration.layout(for: context.family.toolboxSize))
         let nextRefresh = Calendar.current.date(byAdding: .minute, value: 30, to: now) ?? now.addingTimeInterval(1800)
-        completion(Timeline(entries: [entry], policy: .after(nextRefresh)))
+        return Timeline(entries: [entry], policy: .after(nextRefresh))
     }
 
-    private func entry(at date: Date) -> ToolboxWidgetEntry {
+    private func entry(at date: Date, layout: ToolboxWidgetLayout) -> ToolboxWidgetEntry {
         ToolboxWidgetEntry(
             date: date,
             snapshot: ((try? snapshotStore.load()) ?? .empty).normalized(at: date),
-            isSystemPlaceholder: false
+            layout: layout
         )
     }
 }
@@ -51,50 +51,37 @@ struct EmptyWidgetSnapshotStore: WidgetSnapshotStoring {
 }
 
 struct ToolboxWidgetEntryView: View {
-    var entry: ToolboxWidgetProvider.Entry
+    var entry: ToolboxWidgetEntry
 
     @Environment(\.widgetFamily) private var widgetFamily
 
     var body: some View {
-        widgetContent
-            .unredacted()
-            .redacted(reason: [])
-            .privacySensitive(false)
+        ToolboxWidgetContent(size: widgetFamily.toolboxSize, layout: entry.layout, snapshot: entry.snapshot)
+            .widgetURL(entry.layout.destination(for: widgetFamily.toolboxSize))
             .containerBackground(for: .widget) {
                 ToolboxWidgetBackground()
             }
     }
+}
 
-    @ViewBuilder
-    private var widgetContent: some View {
-        if entry.isSystemPlaceholder {
-            switch widgetFamily {
-            case .systemSmall:
-                SmallWidgetSystemPlaceholderView()
-            case .systemMedium:
-                MediumWidgetSystemPlaceholderView()
-            default:
-                LargeWidgetSystemPlaceholderView()
-            }
-        } else {
-            switch widgetFamily {
-            case .systemSmall:
-                SmallSignInWidgetView(snapshot: entry.snapshot)
-                    .widgetURL(URL(string: "paimontoolbox://widget/refresh"))
-            case .systemMedium:
-                MediumGachaWidgetView(snapshot: entry.snapshot)
-                    .widgetURL(URL(string: "paimontoolbox://gacha"))
-            default:
-                LargeToolboxWidgetView(snapshot: entry.snapshot)
-                    .widgetURL(URL(string: "paimontoolbox://overview"))
-            }
+private extension WidgetFamily {
+    var toolboxSize: ToolboxWidgetSize {
+        switch self {
+        case .systemSmall: .small
+        case .systemMedium: .medium
+        default: .large
         }
     }
 }
 
 private struct ToolboxWidgetBackground: View {
+    @Environment(\.widgetRenderingMode) private var renderingMode
+
     var body: some View {
-        if #available(macOS 26.0, *) {
+        if renderingMode != .fullColor {
+            // WidgetKit supplies the glass in the desktop's accented appearance.
+            Color.clear
+        } else if #available(macOS 26.0, *) {
             Rectangle()
                 .fill(.clear)
                 .glassEffect(.regular, in: .rect(cornerRadius: 32, style: .continuous))
@@ -116,12 +103,12 @@ struct PaimonToolboxWidgets: Widget {
     let kind = PaimonToolboxWidgetConfiguration.kind
 
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: kind, provider: ToolboxWidgetProvider()) { entry in
+        AppIntentConfiguration(kind: kind, intent: ToolboxWidgetIntent.self, provider: ToolboxWidgetProvider()) { entry in
             ToolboxWidgetEntryView(entry: entry)
         }
         .configurationDisplayName("派蒙工具箱")
         .description("查看签到、祈愿记录和今日养成。")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
-        .containerBackgroundRemovable(false)
+        .contentMarginsDisabled()
     }
 }

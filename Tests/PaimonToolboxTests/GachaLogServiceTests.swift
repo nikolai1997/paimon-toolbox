@@ -43,6 +43,29 @@ final class GachaLogServiceTests: XCTestCase {
         XCTAssertEqual(loaded, saved)
     }
 
+    func testCorruptMirrorDoesNotHideValidPrimaryBeforeImport() async throws {
+        let userDefaults = try makeUserDefaults()
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "gacha-records.json")
+        let service = LocalGachaLogService(recordsURL: url, legacyRecordURLs: [], userDefaults: userDefaults)
+        let original = GachaRecord(id: "existing", time: Date(timeIntervalSince1970: 2), banner: .character,
+                                   name: "芙宁娜", itemType: "角色", rarity: 5)
+        let incoming = GachaRecord(id: "incoming", time: Date(timeIntervalSince1970: 3), banner: .character,
+                                   name: "娜维娅", itemType: "角色", rarity: 5)
+        try await service.replaceRecords([original])
+        userDefaults.set(Data("not-json".utf8), forKey: "gacha.records.nativeMirror")
+        let importURL = directory.appending(path: "import.json")
+        try GachaLogDocument.encodeNativeRecords([incoming]).write(to: importURL)
+
+        let loaded = try await service.loadRecords()
+        XCTAssertEqual(loaded, [original])
+        _ = try await service.importRecords(from: importURL, into: loaded)
+        let saved = try await service.loadRecords()
+        XCTAssertEqual(Set(saved.map(\.id)), [original.id, incoming.id])
+    }
+
     func testLocalGachaStoreMigratesRecordsFromLegacyLocationWhenPrimaryIsEmpty() async throws {
         let userDefaults = try makeUserDefaults()
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
@@ -219,6 +242,16 @@ final class GachaLogServiceTests: XCTestCase {
         XCTAssertEqual(list[0]["gacha_type"] as? String, "400")
         XCTAssertEqual(list[0]["uigf_gacha_type"] as? String, "301")
         XCTAssertEqual(list[0]["item_id"] as? String, "10000099")
+    }
+
+    func testUIGFRejectsInvalidTimeZoneBeforeDecodingRecords() throws {
+        let data = Data("""
+            {"info":{"export_timestamp":0,"export_app":"test","export_app_version":"0","version":"v4.0"},
+             "hk4e":[{"uid":"1001","timezone":\(Int.max),"list":[]}]}
+            """.utf8)
+        XCTAssertThrowsError(try GachaLogDocument.decodeRecords(from: data)) { error in
+            XCTAssertTrue(error.localizedDescription.contains("时区"))
+        }
     }
 
     func testGachaExportIsExplicitlyScopedToCurrentAccount() throws {
@@ -434,6 +467,25 @@ final class GachaLogServiceTests: XCTestCase {
         XCTAssertEqual(store.activeGachaRecords.first?.name, "当前账号")
     }
 
+    func testConcurrentImportAndAccountSyncKeepBothBatches() async {
+        let imported = GachaRecord(uid: "1001", id: "imported", time: Date(timeIntervalSince1970: 1),
+                                   banner: .standard, name: "冷刃", itemType: "武器", rarity: 3)
+        let remote = GachaRecord(id: "remote", time: Date(timeIntervalSince1970: 2),
+                                 banner: .character, name: "旅行者", itemType: "角色", rarity: 5)
+        let service = InMemoryGachaService(records: [])
+        service.importedRecords = [imported]
+        service.writeDelay = .milliseconds(40)
+        let store = AppStore(gachaService: service, accountService: GachaSyncAccountService(records: [remote]))
+
+        async let importFile: Void = store.importGachaRecords(from: URL(fileURLWithPath: "/unused-fixture.json"))
+        async let synchronize: Void = store.syncGachaRecordsFromAccount()
+        _ = await (importFile, synchronize)
+
+        XCTAssertEqual(store.gachaRecords.map(\.id), ["remote", "imported"])
+        XCTAssertEqual(service.savedRecords, store.gachaRecords)
+        XCTAssertEqual(service.maximumConcurrentWrites, 1)
+    }
+
     private func makeUserDefaults() throws -> UserDefaults {
         let suiteName = "GachaLogServiceTests-\(UUID().uuidString)"
         let userDefaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
@@ -485,6 +537,10 @@ private final class InMemoryPlannerService: PlannerServicing {
 private final class InMemoryGachaService: GachaLogServicing {
     var records: [GachaRecord]
     var savedRecords: [GachaRecord] = []
+    var importedRecords: [GachaRecord] = []
+    var writeDelay: Duration?
+    private var activeWrites = 0
+    private(set) var maximumConcurrentWrites = 0
 
     init(records: [GachaRecord]) {
         self.records = records
@@ -492,11 +548,19 @@ private final class InMemoryGachaService: GachaLogServicing {
 
     func loadRecords() async throws -> [GachaRecord] { records }
 
-    func importRecords(from url: URL, into existing: [GachaRecord]) async throws -> [GachaRecord] { existing }
+    func importRecords(from url: URL, into existing: [GachaRecord]) async throws -> [GachaRecord] {
+        let merged = GachaLogDocument.mergedRecords(existing: existing, imported: importedRecords)
+        try await replaceRecords(merged)
+        return merged
+    }
 
     func exportRecords(_ records: [GachaRecord], to url: URL) async throws {}
 
     func replaceRecords(_ records: [GachaRecord]) async throws {
+        activeWrites += 1
+        defer { activeWrites -= 1 }
+        maximumConcurrentWrites = max(activeWrites, maximumConcurrentWrites)
+        if let writeDelay { try await Task.sleep(for: writeDelay) }
         savedRecords = records
         self.records = records
     }

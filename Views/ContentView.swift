@@ -5,6 +5,7 @@ struct ContentView: View {
     @State private var mapBrowser = OfficialMapBrowser()
     @State private var mapFloatingWindow = MapFloatingWindowController()
     @State private var cloudBrowser = CloudGameBrowser()
+    @State private var cloudFloatingWindow = CloudGameFloatingWindowController()
     @State private var hasOpenedCloudGame = false
     private var trimmedSearchText: String {
         store.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -59,14 +60,14 @@ struct ContentView: View {
         .background {
             WindowGlassConfigurator()
         }
-        .onChange(of: store.accountStatus.accountID) { _, _ in
-            mapBrowser.invalidateSession(ifAccountChangedTo: store.accountStatus.accountID)
-            cloudBrowser.invalidateSession(ifAccountChangedTo: store.accountStatus.accountID)
+        .onChange(of: store.accountStatus.accountID) { previousAccountID, accountID in
+            mapBrowser.invalidateSession(ifAccountChangedTo: accountID)
+            cloudBrowser.accountDidChange(from: previousAccountID, to: accountID)
         }
         .onChange(of: store.selectedSection) { _, section in
             if section == .cloudGame && !hasOpenedCloudGame {
                 hasOpenedCloudGame = true
-                Task { await cloudBrowser.open(session: (try? store.mapWebSessionContext()) ?? .guest) }
+                openCloudGame()
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -75,6 +76,14 @@ struct ContentView: View {
     private func refreshRemoteData() {
         Task {
             await store.manuallyRefreshRemoteData()
+        }
+    }
+
+    private func openCloudGame() {
+        Task {
+            let session = (try? store.mapWebSessionContext())
+                ?? MapWebSessionContext(accountID: store.accountStatus.accountID, cookies: [])
+            await cloudBrowser.open(session: session)
         }
     }
 
@@ -93,9 +102,14 @@ struct ContentView: View {
                 }
             }
             if hasOpenedCloudGame {
-                CloudGameView(browser: cloudBrowser) {
-                    Task { await cloudBrowser.open(session: (try? store.mapWebSessionContext()) ?? .guest) }
-                }
+                CloudGameView(
+                    browser: cloudBrowser,
+                    floatingWindow: cloudFloatingWindow,
+                    popOut: {
+                        cloudFloatingWindow.present(store: store, browser: cloudBrowser, open: openCloudGame)
+                    },
+                    open: openCloudGame
+                )
                 .opacity(store.selectedSection == .cloudGame && trimmedSearchText.isEmpty ? 1 : 0)
                 .allowsHitTesting(store.selectedSection == .cloudGame && trimmedSearchText.isEmpty)
                 .accessibilityHidden(store.selectedSection != .cloudGame || !trimmedSearchText.isEmpty)

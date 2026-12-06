@@ -39,13 +39,16 @@ enum OfficialMapNavigationPolicy {
         }
     }
 
-    static func cookies(for session: MapWebSessionContext, now: Date = Date()) -> [HTTPCookie] {
+    static func cookies(for session: MapWebSessionContext, now: Date = Date(), persistent: Bool = true) -> [HTTPCookie] {
         session.cookies.compactMap { cookie in
-            HTTPCookie(properties: [
+            var properties: [HTTPCookiePropertyKey: Any] = [
                 .domain: ".mihoyo.com", .path: "/", .name: cookie.name,
-                .value: cookie.value, .secure: "TRUE",
-                .expires: now.addingTimeInterval(24 * 60 * 60)
-            ])
+                .value: cookie.value, .secure: "TRUE"
+            ]
+            if persistent {
+                properties[.expires] = now.addingTimeInterval(24 * 60 * 60)
+            }
+            return HTTPCookie(properties: properties)
         }
     }
 }

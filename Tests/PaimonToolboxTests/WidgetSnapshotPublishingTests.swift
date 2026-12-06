@@ -186,6 +186,105 @@ final class WidgetSnapshotPublishingTests: XCTestCase {
         XCTAssertFalse(store.widgetSnapshot.hasDisplayableContent)
     }
 
+    func testPlannerReadFailureBlocksWritesUntilSuccessfulReload() async {
+        let original = CultivationPlan(
+            id: UUID(), targetName: "旧计划", targetKind: "角色", currentLevel: 1, targetLevel: 20,
+            requirements: [MaterialRequirement(id: "材料", materialName: "材料", required: 10, owned: 0)]
+        )
+        let planner = InMemoryPlannerService(plans: [original])
+        let store = AppStore(
+            metadataService: EmptyMetadataService(),
+            overviewDataService: EmptyOverviewDataService(),
+            gachaService: InMemoryGachaService(records: []),
+            plannerService: planner,
+            accountService: EmptyAccountSessionService(status: .signedOut),
+            autoSignInStore: InMemoryAutoSignInStore(),
+            widgetSnapshotStore: InMemoryWidgetSnapshotStore(),
+            widgetTimelineReloader: InMemoryWidgetTimelineReloader()
+        )
+        let character = GameCharacter(id: 10000002, name: "新计划", element: "冰", weaponType: "单手剑",
+                                      rarity: 5, region: "稻妻", materials: [])
+
+        planner.loadError = CocoaError(.fileReadCorruptFile)
+        await store.reloadLocalPlans()
+        await store.createCharacterPlan(for: character, targetLevel: 20)
+        XCTAssertFalse(store.canWritePlans)
+        XCTAssertEqual(planner.plans, [original])
+
+        planner.loadError = nil
+        await store.reloadLocalPlans()
+        await store.createCharacterPlan(for: character, targetLevel: 20)
+        XCTAssertTrue(store.canWritePlans)
+        XCTAssertEqual(planner.plans.map(\.targetName), [character.name, original.targetName])
+    }
+
+    func testWidgetDistinguishesFailedReadsFromEmptyDataAndClearsStatusOnRetry() async throws {
+        let original = GachaRecord(id: "1", time: Date(timeIntervalSince1970: 20), banner: .character,
+                                   name: "神里绫华", itemType: "角色", rarity: 5)
+        let gacha = InMemoryGachaService(records: [original])
+        gacha.loadError = CocoaError(.fileReadCorruptFile)
+        let planner = InMemoryPlannerService(plans: [])
+        planner.loadError = CocoaError(.fileReadCorruptFile)
+        let widgetStore = InMemoryWidgetSnapshotStore()
+        widgetStore.snapshot = WidgetSnapshot.make(accountStatus: .signedOut, gachaRecords: [original],
+            gachaSummary: GachaSummary.make(from: [original]), plans: [])
+        let store = AppStore(metadataService: EmptyMetadataService(), overviewDataService: EmptyOverviewDataService(),
+            gachaService: gacha, plannerService: planner, accountService: EmptyAccountSessionService(status: .signedOut),
+            autoSignInStore: InMemoryAutoSignInStore(), widgetSnapshotStore: widgetStore,
+            widgetTimelineReloader: InMemoryWidgetTimelineReloader())
+
+        await store.load(autoRefreshRemoteMetadata: false)
+
+        let unavailable = try XCTUnwrap(widgetStore.savedSnapshots.last)
+        let decoded = try JSONDecoder().decode(WidgetSnapshot.self, from: JSONEncoder().encode(unavailable))
+        XCTAssertEqual(decoded.gachaUnavailable, true)
+        XCTAssertEqual(decoded.plannerUnavailable, true)
+        XCTAssertEqual(decoded.gacha, .empty)
+        XCTAssertTrue(decoded.hasDisplayableContent)
+
+        gacha.loadError = nil
+        planner.loadError = nil
+        await store.reloadLocalGachaRecords()
+        await store.reloadLocalPlans()
+
+        let recovered = try XCTUnwrap(widgetStore.savedSnapshots.last)
+        XCTAssertNil(recovered.gachaUnavailable)
+        XCTAssertNil(recovered.plannerUnavailable)
+        XCTAssertEqual(recovered.gacha.totalPulls, 1)
+        XCTAssertTrue(recovered.planner.rows.isEmpty)
+    }
+
+    func testBatchMutationsPublishIncompletePlannerRowsToWidget() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = CultivationBatchLibrary(location: directory.appending(path: "batches.json"))
+        library.load()
+        let widgetStore = InMemoryWidgetSnapshotStore()
+        let store = AppStore(batchLibrary: library, widgetSnapshotStore: widgetStore,
+                             widgetTimelineReloader: InMemoryWidgetTimelineReloader())
+        let weapon = Weapon(id: 11301, name: "旅行剑", type: "单手剑", rarity: 3, stat: "", materials: [])
+        let metadata = MetadataBundle(version: "test", updatedAt: Date(), characters: [], weapons: [weapon], materials: [])
+        store.metadata = metadata
+        let target = BatchCultivationTarget(kind: .weapon, targetID: weapon.id, name: weapon.name, targetLevel: 10)
+        var batch = CultivationBatch(name: "今日待养成", targets: [target])
+
+        try store.saveCultivationBatch(batch)
+        XCTAssertEqual(widgetStore.savedSnapshots.last?.planner.rows.first?.id, batch.id)
+        XCTAssertEqual(widgetStore.savedSnapshots.last?.planner.rows.first?.targetName, batch.name)
+
+        let requirements = BatchCultivationCatalog(metadata).requirements(for: batch)
+        for row in requirements.rows { batch.setOwned(row.required, for: row.name) }
+        try store.saveCultivationBatch(batch)
+        XCTAssertEqual(widgetStore.savedSnapshots.last?.planner.rows, [])
+
+        batch.inventory = [:]
+        try store.saveCultivationBatch(batch)
+        XCTAssertFalse(try XCTUnwrap(widgetStore.savedSnapshots.last).planner.rows.isEmpty)
+        try store.deleteCultivationBatch(batch.id)
+        XCTAssertEqual(widgetStore.savedSnapshots.last?.planner.rows, [])
+    }
+
     func testWidgetRefreshDeepLinkRefreshesStatusAndPublishesSnapshot() async {
         let widgetStore = InMemoryWidgetSnapshotStore()
         let widgetReloader = InMemoryWidgetTimelineReloader()
@@ -304,6 +403,7 @@ private struct EmptyOverviewDataService: OverviewDataServicing {
 private final class InMemoryGachaService: GachaLogServicing {
     var records: [GachaRecord]
     var importedRecords: [GachaRecord]?
+    var loadError: Error?
 
     init(records: [GachaRecord], importedRecords: [GachaRecord]? = nil) {
         self.records = records
@@ -311,7 +411,8 @@ private final class InMemoryGachaService: GachaLogServicing {
     }
 
     func loadRecords() async throws -> [GachaRecord] {
-        records
+        if let loadError { throw loadError }
+        return records
     }
 
     func importRecords(from url: URL, into existing: [GachaRecord]) async throws -> [GachaRecord] {
@@ -334,13 +435,15 @@ private final class InMemoryGachaService: GachaLogServicing {
 @MainActor
 private final class InMemoryPlannerService: PlannerServicing {
     var plans: [CultivationPlan]
+    var loadError: Error?
 
     init(plans: [CultivationPlan]) {
         self.plans = plans
     }
 
     func loadPlans() async throws -> [CultivationPlan] {
-        plans
+        if let loadError { throw loadError }
+        return plans
     }
 
     func savePlans(_ plans: [CultivationPlan]) async throws {

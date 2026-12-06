@@ -1786,6 +1786,154 @@
           },
           {
             "count": 5,
+            "materialName": "凛雪帝皇的复生"
+          },
+          {
+            "count": 5,
+            "materialName": "雪结片心"
+          },
+          {
+            "count": 3,
+            "materialName": "幻造萤屑"
+          }
+        ]
+      },
+      {
+        "breakpoint": 40,
+        "costs": [
+          {
+            "count": 20000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 5,
+            "materialName": "凛雪帝皇的庆仪"
+          },
+          {
+            "count": 18,
+            "materialName": "雪结片心"
+          },
+          {
+            "count": 12,
+            "materialName": "幻造萤屑"
+          }
+        ]
+      },
+      {
+        "breakpoint": 50,
+        "costs": [
+          {
+            "count": 30000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 9,
+            "materialName": "凛雪帝皇的庆仪"
+          },
+          {
+            "count": 9,
+            "materialName": "雪结镜心"
+          },
+          {
+            "count": 9,
+            "materialName": "幻造裂晶"
+          }
+        ]
+      },
+      {
+        "breakpoint": 60,
+        "costs": [
+          {
+            "count": 45000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 5,
+            "materialName": "凛雪帝皇的悲恤"
+          },
+          {
+            "count": 18,
+            "materialName": "雪结镜心"
+          },
+          {
+            "count": 14,
+            "materialName": "幻造裂晶"
+          }
+        ]
+      },
+      {
+        "breakpoint": 70,
+        "costs": [
+          {
+            "count": 55000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 9,
+            "materialName": "凛雪帝皇的悲恤"
+          },
+          {
+            "count": 14,
+            "materialName": "雪结无明心"
+          },
+          {
+            "count": 9,
+            "materialName": "幻造晶鳞石"
+          }
+        ]
+      },
+      {
+        "breakpoint": 80,
+        "costs": [
+          {
+            "count": 65000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 6,
+            "materialName": "凛雪帝皇的辞决"
+          },
+          {
+            "count": 27,
+            "materialName": "雪结无明心"
+          },
+          {
+            "count": 18,
+            "materialName": "幻造晶鳞石"
+          }
+        ]
+      }
+    ],
+    "iconURL": "https://enka.network/ui/UI_EquipIcon_Catalyst_Chernaya.png",
+    "id": 14525,
+    "materials": [
+      "凛雪帝皇的复生",
+      "雪结片心",
+      "幻造萤屑",
+      "凛雪帝皇的庆仪",
+      "雪结镜心",
+      "幻造裂晶",
+      "凛雪帝皇的悲恤",
+      "雪结无明心",
+      "幻造晶鳞石",
+      "凛雪帝皇的辞决"
+    ],
+    "name": "秘星典谕",
+    "rarity": 5,
+    "stat": "暴击伤害",
+    "type": "法器"
+  },
+  {
+    "ascensionStages": [
+      {
+        "breakpoint": 20,
+        "costs": [
+          {
+            "count": 10000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 5,
             "materialName": "藏窖灵浆的斟酌"
           },
           {
@@ -35872,6 +36020,92 @@
     "type": "单手剑"
   },
   {
+    "ascensionStages": [
+      {
+        "breakpoint": 20,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "凛风奔狼的始龀"
+          },
+          {
+            "count": 1,
+            "materialName": "地脉的旧枝"
+          },
+          {
+            "count": 1,
+            "materialName": "寻宝鸦印"
+          }
+        ]
+      },
+      {
+        "breakpoint": 40,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "凛风奔狼的裂齿"
+          },
+          {
+            "count": 5,
+            "materialName": "地脉的旧枝"
+          },
+          {
+            "count": 4,
+            "materialName": "寻宝鸦印"
+          }
+        ]
+      },
+      {
+        "breakpoint": 50,
+        "costs": [
+          {
+            "count": 10000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 3,
+            "materialName": "凛风奔狼的裂齿"
+          },
+          {
+            "count": 3,
+            "materialName": "地脉的枯叶"
+          },
+          {
+            "count": 3,
+            "materialName": "藏银鸦印"
+          }
+        ]
+      },
+      {
+        "breakpoint": 60,
+        "costs": [
+          {
+            "count": 15000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "凛风奔狼的断牙"
+          },
+          {
+            "count": 5,
+            "materialName": "地脉的枯叶"
+          },
+          {
+            "count": 4,
+            "materialName": "藏银鸦印"
+          }
+        ]
+      }
+    ],
     "iconURL": "https://enka.network/ui/UI_EquipIcon_Bow_Old.png",
     "id": 15201,
     "materials": [
@@ -35889,6 +36123,92 @@
     "type": "弓"
   },
   {
+    "ascensionStages": [
+      {
+        "breakpoint": 20,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "高塔孤王的破瓦"
+          },
+          {
+            "count": 1,
+            "materialName": "沉重号角"
+          },
+          {
+            "count": 1,
+            "materialName": "破损的面具"
+          }
+        ]
+      },
+      {
+        "breakpoint": 40,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "高塔孤王的残垣"
+          },
+          {
+            "count": 5,
+            "materialName": "沉重号角"
+          },
+          {
+            "count": 4,
+            "materialName": "破损的面具"
+          }
+        ]
+      },
+      {
+        "breakpoint": 50,
+        "costs": [
+          {
+            "count": 10000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 3,
+            "materialName": "高塔孤王的残垣"
+          },
+          {
+            "count": 3,
+            "materialName": "黑铜号角"
+          },
+          {
+            "count": 3,
+            "materialName": "污秽的面具"
+          }
+        ]
+      },
+      {
+        "breakpoint": 60,
+        "costs": [
+          {
+            "count": 15000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "高塔孤王的断片"
+          },
+          {
+            "count": 5,
+            "materialName": "黑铜号角"
+          },
+          {
+            "count": 4,
+            "materialName": "污秽的面具"
+          }
+        ]
+      }
+    ],
     "iconURL": "https://enka.network/ui/UI_EquipIcon_Catalyst_Pocket.png",
     "id": 14201,
     "materials": [
@@ -35906,6 +36226,92 @@
     "type": "法器"
   },
   {
+    "ascensionStages": [
+      {
+        "breakpoint": 20,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "狮牙斗士的枷锁"
+          },
+          {
+            "count": 1,
+            "materialName": "混沌装置"
+          },
+          {
+            "count": 1,
+            "materialName": "导能绘卷"
+          }
+        ]
+      },
+      {
+        "breakpoint": 40,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "狮牙斗士的铁链"
+          },
+          {
+            "count": 5,
+            "materialName": "混沌装置"
+          },
+          {
+            "count": 4,
+            "materialName": "导能绘卷"
+          }
+        ]
+      },
+      {
+        "breakpoint": 50,
+        "costs": [
+          {
+            "count": 10000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 3,
+            "materialName": "狮牙斗士的铁链"
+          },
+          {
+            "count": 3,
+            "materialName": "混沌回路"
+          },
+          {
+            "count": 3,
+            "materialName": "封魔绘卷"
+          }
+        ]
+      },
+      {
+        "breakpoint": 60,
+        "costs": [
+          {
+            "count": 15000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "狮牙斗士的镣铐"
+          },
+          {
+            "count": 5,
+            "materialName": "混沌回路"
+          },
+          {
+            "count": 4,
+            "materialName": "封魔绘卷"
+          }
+        ]
+      }
+    ],
     "iconURL": "https://enka.network/ui/UI_EquipIcon_Pole_Rod.png",
     "id": 13201,
     "materials": [
@@ -35923,6 +36329,92 @@
     "type": "长柄武器"
   },
   {
+    "ascensionStages": [
+      {
+        "breakpoint": 20,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "凛风奔狼的始龀"
+          },
+          {
+            "count": 1,
+            "materialName": "地脉的旧枝"
+          },
+          {
+            "count": 1,
+            "materialName": "史莱姆凝液"
+          }
+        ]
+      },
+      {
+        "breakpoint": 40,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "凛风奔狼的裂齿"
+          },
+          {
+            "count": 5,
+            "materialName": "地脉的旧枝"
+          },
+          {
+            "count": 4,
+            "materialName": "史莱姆凝液"
+          }
+        ]
+      },
+      {
+        "breakpoint": 50,
+        "costs": [
+          {
+            "count": 10000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 3,
+            "materialName": "凛风奔狼的裂齿"
+          },
+          {
+            "count": 3,
+            "materialName": "地脉的枯叶"
+          },
+          {
+            "count": 3,
+            "materialName": "史莱姆清"
+          }
+        ]
+      },
+      {
+        "breakpoint": 60,
+        "costs": [
+          {
+            "count": 15000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "凛风奔狼的断牙"
+          },
+          {
+            "count": 5,
+            "materialName": "地脉的枯叶"
+          },
+          {
+            "count": 4,
+            "materialName": "史莱姆清"
+          }
+        ]
+      }
+    ],
     "iconURL": "https://enka.network/ui/UI_EquipIcon_Claymore_Oyaji.png",
     "id": 12201,
     "materials": [
@@ -35940,6 +36432,92 @@
     "type": "双手剑"
   },
   {
+    "ascensionStages": [
+      {
+        "breakpoint": 20,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "高塔孤王的破瓦"
+          },
+          {
+            "count": 1,
+            "materialName": "沉重号角"
+          },
+          {
+            "count": 1,
+            "materialName": "牢固的箭簇"
+          }
+        ]
+      },
+      {
+        "breakpoint": 40,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "高塔孤王的残垣"
+          },
+          {
+            "count": 5,
+            "materialName": "沉重号角"
+          },
+          {
+            "count": 4,
+            "materialName": "牢固的箭簇"
+          }
+        ]
+      },
+      {
+        "breakpoint": 50,
+        "costs": [
+          {
+            "count": 10000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 3,
+            "materialName": "高塔孤王的残垣"
+          },
+          {
+            "count": 3,
+            "materialName": "黑铜号角"
+          },
+          {
+            "count": 3,
+            "materialName": "锐利的箭簇"
+          }
+        ]
+      },
+      {
+        "breakpoint": 60,
+        "costs": [
+          {
+            "count": 15000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "高塔孤王的断片"
+          },
+          {
+            "count": 5,
+            "materialName": "黑铜号角"
+          },
+          {
+            "count": 4,
+            "materialName": "锐利的箭簇"
+          }
+        ]
+      }
+    ],
     "iconURL": "https://enka.network/ui/UI_EquipIcon_Sword_Silver.png",
     "id": 11201,
     "materials": [
@@ -35957,6 +36535,88 @@
     "type": "单手剑"
   },
   {
+    "ascensionStages": [
+      {
+        "breakpoint": 20,
+        "costs": [
+          {
+            "count": 1,
+            "materialName": "凛风奔狼的始龀"
+          },
+          {
+            "count": 1,
+            "materialName": "地脉的旧枝"
+          },
+          {
+            "count": 1,
+            "materialName": "寻宝鸦印"
+          }
+        ]
+      },
+      {
+        "breakpoint": 40,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "凛风奔狼的裂齿"
+          },
+          {
+            "count": 4,
+            "materialName": "地脉的旧枝"
+          },
+          {
+            "count": 2,
+            "materialName": "寻宝鸦印"
+          }
+        ]
+      },
+      {
+        "breakpoint": 50,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 2,
+            "materialName": "凛风奔狼的裂齿"
+          },
+          {
+            "count": 2,
+            "materialName": "地脉的枯叶"
+          },
+          {
+            "count": 2,
+            "materialName": "藏银鸦印"
+          }
+        ]
+      },
+      {
+        "breakpoint": 60,
+        "costs": [
+          {
+            "count": 10000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "凛风奔狼的断牙"
+          },
+          {
+            "count": 4,
+            "materialName": "地脉的枯叶"
+          },
+          {
+            "count": 3,
+            "materialName": "藏银鸦印"
+          }
+        ]
+      }
+    ],
     "iconURL": "https://enka.network/ui/UI_EquipIcon_Bow_Hunters.png",
     "id": 15101,
     "materials": [
@@ -35974,6 +36634,88 @@
     "type": "弓"
   },
   {
+    "ascensionStages": [
+      {
+        "breakpoint": 20,
+        "costs": [
+          {
+            "count": 1,
+            "materialName": "高塔孤王的破瓦"
+          },
+          {
+            "count": 1,
+            "materialName": "沉重号角"
+          },
+          {
+            "count": 1,
+            "materialName": "破损的面具"
+          }
+        ]
+      },
+      {
+        "breakpoint": 40,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "高塔孤王的残垣"
+          },
+          {
+            "count": 4,
+            "materialName": "沉重号角"
+          },
+          {
+            "count": 2,
+            "materialName": "破损的面具"
+          }
+        ]
+      },
+      {
+        "breakpoint": 50,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 2,
+            "materialName": "高塔孤王的残垣"
+          },
+          {
+            "count": 2,
+            "materialName": "黑铜号角"
+          },
+          {
+            "count": 2,
+            "materialName": "污秽的面具"
+          }
+        ]
+      },
+      {
+        "breakpoint": 60,
+        "costs": [
+          {
+            "count": 10000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "高塔孤王的断片"
+          },
+          {
+            "count": 4,
+            "materialName": "黑铜号角"
+          },
+          {
+            "count": 3,
+            "materialName": "污秽的面具"
+          }
+        ]
+      }
+    ],
     "iconURL": "https://enka.network/ui/UI_EquipIcon_Catalyst_Apprentice.png",
     "id": 14101,
     "materials": [
@@ -35991,6 +36733,88 @@
     "type": "法器"
   },
   {
+    "ascensionStages": [
+      {
+        "breakpoint": 20,
+        "costs": [
+          {
+            "count": 1,
+            "materialName": "狮牙斗士的枷锁"
+          },
+          {
+            "count": 1,
+            "materialName": "混沌装置"
+          },
+          {
+            "count": 1,
+            "materialName": "导能绘卷"
+          }
+        ]
+      },
+      {
+        "breakpoint": 40,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "狮牙斗士的铁链"
+          },
+          {
+            "count": 4,
+            "materialName": "混沌装置"
+          },
+          {
+            "count": 2,
+            "materialName": "导能绘卷"
+          }
+        ]
+      },
+      {
+        "breakpoint": 50,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 2,
+            "materialName": "狮牙斗士的铁链"
+          },
+          {
+            "count": 2,
+            "materialName": "混沌回路"
+          },
+          {
+            "count": 2,
+            "materialName": "封魔绘卷"
+          }
+        ]
+      },
+      {
+        "breakpoint": 60,
+        "costs": [
+          {
+            "count": 10000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "狮牙斗士的镣铐"
+          },
+          {
+            "count": 4,
+            "materialName": "混沌回路"
+          },
+          {
+            "count": 3,
+            "materialName": "封魔绘卷"
+          }
+        ]
+      }
+    ],
     "iconURL": "https://enka.network/ui/UI_EquipIcon_Pole_Gewalt.png",
     "id": 13101,
     "materials": [
@@ -36008,6 +36832,88 @@
     "type": "长柄武器"
   },
   {
+    "ascensionStages": [
+      {
+        "breakpoint": 20,
+        "costs": [
+          {
+            "count": 1,
+            "materialName": "凛风奔狼的始龀"
+          },
+          {
+            "count": 1,
+            "materialName": "地脉的旧枝"
+          },
+          {
+            "count": 1,
+            "materialName": "史莱姆凝液"
+          }
+        ]
+      },
+      {
+        "breakpoint": 40,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "凛风奔狼的裂齿"
+          },
+          {
+            "count": 4,
+            "materialName": "地脉的旧枝"
+          },
+          {
+            "count": 2,
+            "materialName": "史莱姆凝液"
+          }
+        ]
+      },
+      {
+        "breakpoint": 50,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 2,
+            "materialName": "凛风奔狼的裂齿"
+          },
+          {
+            "count": 2,
+            "materialName": "地脉的枯叶"
+          },
+          {
+            "count": 2,
+            "materialName": "史莱姆清"
+          }
+        ]
+      },
+      {
+        "breakpoint": 60,
+        "costs": [
+          {
+            "count": 10000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "凛风奔狼的断牙"
+          },
+          {
+            "count": 4,
+            "materialName": "地脉的枯叶"
+          },
+          {
+            "count": 3,
+            "materialName": "史莱姆清"
+          }
+        ]
+      }
+    ],
     "iconURL": "https://enka.network/ui/UI_EquipIcon_Claymore_Aniki.png",
     "id": 12101,
     "materials": [
@@ -36025,6 +36931,88 @@
     "type": "双手剑"
   },
   {
+    "ascensionStages": [
+      {
+        "breakpoint": 20,
+        "costs": [
+          {
+            "count": 1,
+            "materialName": "高塔孤王的破瓦"
+          },
+          {
+            "count": 1,
+            "materialName": "沉重号角"
+          },
+          {
+            "count": 1,
+            "materialName": "牢固的箭簇"
+          }
+        ]
+      },
+      {
+        "breakpoint": 40,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "高塔孤王的残垣"
+          },
+          {
+            "count": 4,
+            "materialName": "沉重号角"
+          },
+          {
+            "count": 2,
+            "materialName": "牢固的箭簇"
+          }
+        ]
+      },
+      {
+        "breakpoint": 50,
+        "costs": [
+          {
+            "count": 5000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 2,
+            "materialName": "高塔孤王的残垣"
+          },
+          {
+            "count": 2,
+            "materialName": "黑铜号角"
+          },
+          {
+            "count": 2,
+            "materialName": "锐利的箭簇"
+          }
+        ]
+      },
+      {
+        "breakpoint": 60,
+        "costs": [
+          {
+            "count": 10000,
+            "materialName": "摩拉"
+          },
+          {
+            "count": 1,
+            "materialName": "高塔孤王的断片"
+          },
+          {
+            "count": 4,
+            "materialName": "黑铜号角"
+          },
+          {
+            "count": 3,
+            "materialName": "锐利的箭簇"
+          }
+        ]
+      }
+    ],
     "iconURL": "https://enka.network/ui/UI_EquipIcon_Sword_Blunt.png",
     "id": 11101,
     "materials": [
