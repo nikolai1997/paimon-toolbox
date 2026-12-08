@@ -48,6 +48,32 @@ final class PlannerServiceTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: primaryURL.path))
     }
 
+    func testUnreadableLegacyPlanDoesNotInitializeAnEmptyPrimary() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let primary = directory.appending(path: "plans.json")
+        let missing = directory.appending(path: "absent.json")
+        let legacy = directory.appending(path: "legacy.json")
+        let service = LocalPlannerService(plansURL: primary, legacyPlanURLs: [missing, legacy])
+        try Data("unreadable".utf8).write(to: legacy)
+
+        do {
+            _ = try await service.loadPlans()
+            XCTFail("Unreadable legacy data must not be treated as empty")
+        } catch {
+            XCTAssertTrue(error is DecodingError)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: primary.path))
+
+        let old = CultivationPlan(id: UUID(), targetName: "旧计划", targetKind: "角色",
+                                  currentLevel: 1, targetLevel: 20, requirements: [])
+        try JSONEncoder().encode([old]).write(to: legacy)
+        let recovered = try await service.loadPlans()
+        XCTAssertEqual(recovered, [old])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: primary.path))
+    }
+
     func testAppStoreCreatesCharacterPlanFromMetadataMaterials() async {
         let plannerService = InMemoryPlannerService()
         let store = AppStore(plannerService: plannerService)

@@ -16,18 +16,28 @@ struct LocalPlannerService: PlannerServicing {
     }
 
     func loadPlans() async throws -> [CultivationPlan] {
-        if let local = try? plannerFileURL(), FileManager.default.fileExists(atPath: local.path) {
-            return try await Self.decodePlans(at: local)
+        do {
+            return try await Self.decodePlans(at: plannerFileURL())
+        } catch CocoaError.fileReadNoSuchFile {
+            // Only an absent primary file allows legacy migration.
         }
 
-        for legacyURL in legacyPlanURLs where FileManager.default.fileExists(atPath: legacyURL.path) {
-            guard let plans = try? await Self.decodePlans(at: legacyURL) else {
+        var firstReadError: Error?
+        for legacyURL in legacyPlanURLs {
+            let plans: [CultivationPlan]
+            do {
+                plans = try await Self.decodePlans(at: legacyURL)
+            } catch CocoaError.fileReadNoSuchFile {
+                continue
+            } catch {
+                if firstReadError == nil { firstReadError = error }
                 continue
             }
             try await savePlans(plans)
             return plans
         }
 
+        if let firstReadError { throw firstReadError }
         return []
     }
 

@@ -130,8 +130,9 @@ struct ToolboxWidgetIntent: WidgetConfigurationIntent {
     private var moduleThree: WidgetModuleSlot
 
     static var parameterSummary: some ParameterSummary {
+        // The metadata extractor needs shorthand widget-family cases and literal string conditions.
         Switch(.widgetFamily) {
-            Case(IntentWidgetFamily.systemSmall) {
+            Case(.systemSmall) {
                 When(\.$smallPresetID, .hasNoValue) {
                     When(\.$source, .equalTo, .custom) {
                         Switch(\.$smallTopic) {
@@ -141,7 +142,7 @@ struct ToolboxWidgetIntent: WidgetConfigurationIntent {
                         }
                     } otherwise: { Summary { \.$smallPresetID } }
                 } otherwise: {
-                    When(\.$smallPresetID, .equalTo, WidgetPresetOptions.direct) {
+                    When(\.$smallPresetID, .equalTo, "direct") {
                         Switch(\.$smallTopic) {
                             Case(.signIn) { Summary { \.$smallPresetID; \.$smallTopic; \.$theme; \.$showUID } }
                             Case(.gacha) { Summary { \.$smallPresetID; \.$smallTopic; \.$theme; \.$smallMetric } }
@@ -152,7 +153,7 @@ struct ToolboxWidgetIntent: WidgetConfigurationIntent {
                     }
                 }
             }
-            Case(IntentWidgetFamily.systemMedium) {
+            Case(.systemMedium) {
                 When(\.$mediumPresetID, .hasNoValue) {
                     When(\.$source, .equalTo, .custom) {
                         When(\.$mediumTopic, .equalTo, .signIn) {
@@ -162,7 +163,7 @@ struct ToolboxWidgetIntent: WidgetConfigurationIntent {
                         }
                     } otherwise: { Summary { \.$mediumPresetID } }
                 } otherwise: {
-                    When(\.$mediumPresetID, .equalTo, WidgetPresetOptions.direct) {
+                    When(\.$mediumPresetID, .equalTo, "direct") {
                         When(\.$mediumTopic, .equalTo, .signIn) {
                             Summary { \.$mediumPresetID; \.$mediumTopic; \.$theme; \.$showUID; \.$metricOne; \.$metricTwo; \.$metricThree }
                         } otherwise: {
@@ -173,19 +174,20 @@ struct ToolboxWidgetIntent: WidgetConfigurationIntent {
                     }
                 }
             }
-            DefaultCase {
+            Case(.systemLarge) {
                 When(\.$largePresetID, .hasNoValue) {
                     When(\.$source, .equalTo, .custom) {
                         Summary { \.$largePresetID; \.$theme; \.$moduleOne; \.$moduleTwo; \.$moduleThree }
                     } otherwise: { Summary { \.$largePresetID } }
                 } otherwise: {
-                    When(\.$largePresetID, .equalTo, WidgetPresetOptions.direct) {
+                    When(\.$largePresetID, .equalTo, "direct") {
                         Summary { \.$largePresetID; \.$theme; \.$moduleOne; \.$moduleTwo; \.$moduleThree }
                     } otherwise: {
                         Summary { \.$largePresetID }
                     }
                 }
             }
+            DefaultCase { Summary() }
         }
     }
 

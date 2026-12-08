@@ -110,6 +110,16 @@ final class WidgetExtensionSourceTests: XCTestCase {
         }
     }
 
+    func testWidgetEditorUsesExtractableFamilyCasesAndDirectOption() throws {
+        let intent = try source("Support/ToolboxWidgetIntent.swift")
+        for family in ["systemSmall", "systemMedium", "systemLarge"] {
+            XCTAssertTrue(intent.contains("Case(.\(family))"))
+        }
+        XCTAssertFalse(intent.contains("Case(IntentWidgetFamily."))
+        XCTAssertFalse(intent.contains(".equalTo, WidgetPresetOptions.direct"))
+        XCTAssertTrue(intent.contains("DefaultCase { Summary() }"))
+    }
+
     func testBuildScriptsDoNotDeepSignAppWithAppEntitlements() throws {
         let runScript = try source("script/build_and_run.sh")
         let packageScript = try source("script/package_dmg.sh")
@@ -128,7 +138,7 @@ final class WidgetExtensionSourceTests: XCTestCase {
         XCTAssertTrue(script.contains("cd \"$ROOT_DIR\""))
         XCTAssertTrue(script.contains("xcodebuild -project PaimonToolbox.xcodeproj -target \"$EXTENSION_NAME\""))
         XCTAssertTrue(script.contains("-configuration \"$CONFIGURATION\""))
-        XCTAssertTrue(script.contains("test -s \"$BUILT_BUNDLE/Contents/Resources/Metadata.appintents/extract.actionsdata\""))
+        XCTAssertTrue(script.contains("validate_widget_metadata.py\" \"$BUILT_BUNDLE\""))
         XCTAssertFalse(script.contains("${CONFIGURATION_INPUT,,}"))
         XCTAssertFalse(script.contains("xcrun swiftc"))
     }

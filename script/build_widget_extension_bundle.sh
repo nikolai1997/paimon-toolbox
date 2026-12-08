@@ -53,7 +53,7 @@ xcodebuild -project PaimonToolbox.xcodeproj -target "$EXTENSION_NAME" \
   "CONFIGURATION_BUILD_DIR=$BUILD_ROOT/product" build
 
 BUILT_BUNDLE="$BUILD_ROOT/product/$EXTENSION_NAME.appex"
-test -s "$BUILT_BUNDLE/Contents/Resources/Metadata.appintents/extract.actionsdata"
+python3 "$ROOT_DIR/script/validate_widget_metadata.py" "$BUILT_BUNDLE"
 xattr -cr "$BUILT_BUNDLE" 2>/dev/null || true
 codesign --force --sign "$CODESIGN_IDENTITY" --entitlements "$EXTENSION_ENTITLEMENTS" "$BUILT_BUNDLE"
 codesign --verify --strict "$BUILT_BUNDLE"

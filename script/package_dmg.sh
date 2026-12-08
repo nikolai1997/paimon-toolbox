@@ -101,6 +101,7 @@ mkdir -p "$RELEASE_DIR" "$DMG_STAGING" "$DIST_DIR"
 TMP_DMG_PATH="$(mktemp "$DIST_DIR/.${APP_NAME}-${VERSION}.XXXXXX.dmg")"
 rm -f "$TMP_DMG_PATH"
 ditto --noextattr --noqtn "$DERIVED_DATA/Build/Products/Release/$APP_NAME.app" "$APP_BUNDLE"
+python3 "$ROOT_DIR/script/validate_widget_metadata.py" "$APP_BUNDLE" "$EXTENSION_BUNDLE"
 
 strip_release_symbols "$APP_BINARY"
 strip_release_symbols "$EXTENSION_BINARY"

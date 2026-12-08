@@ -55,7 +55,8 @@ struct WidgetPreviewPanel: View {
     }
 
     private var preview: some View {
-        ToolboxWidgetContent(size: size, layout: layout.normalized(for: size), snapshot: snapshot)
+        ToolboxWidgetContent(size: size, layout: layout.normalized(for: size),
+                             snapshot: PresentationPrivacy.widgetPreview(snapshot))
             .frame(width: size == .small ? 158 : 338, height: size == .large ? 338 : 158)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
     }

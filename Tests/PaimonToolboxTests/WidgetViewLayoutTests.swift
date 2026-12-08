@@ -172,8 +172,24 @@ final class WidgetViewLayoutTests: XCTestCase {
         XCTAssertEqual(try widget.load(), [original])
     }
 
+    func testPrivacyModeRedactsOnlyTheWidgetPreviewCopy() {
+        var snapshot = WidgetSnapshot.empty
+        snapshot.signIn = WidgetSignInSnapshot(isSignedIn: true, nickname: "测试昵称", uid: "100000001",
+            isTodaySigned: true, totalSignDay: 6, statusText: "已签到", actionTitle: "查看账号", message: nil)
+        let preview = PresentationPrivacy.widgetPreview(snapshot, hidePrivateInfo: true)
+
+        XCTAssertNil(preview.signIn.nickname)
+        XCTAssertNil(preview.signIn.uid)
+        XCTAssertTrue(preview.signIn.isSignedIn)
+        XCTAssertEqual(preview.signIn.totalSignDay, 6)
+        XCTAssertEqual(snapshot.signIn.uid, "100000001")
+        XCTAssertEqual(snapshot.signIn.nickname, "测试昵称")
+        XCTAssertEqual(PresentationPrivacy.widgetPreview(snapshot, hidePrivateInfo: false), snapshot)
+    }
+
     func testPreviewSharesTheDesktopLayoutWithoutDependingOnWidgetURL() throws {
         let preview = try source("Views/Widgets/WidgetPreviewPanel.swift")
+        XCTAssertTrue(preview.contains("PresentationPrivacy.widgetPreview(snapshot)"))
         let extensionSource = try source("Widgets/PaimonToolboxWidgets.swift")
         let settings = try source("Views/SettingsView.swift")
 
